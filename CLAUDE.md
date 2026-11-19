@@ -1,11 +1,13 @@
-# Meeting Bingo — Claude Code Project Context
+# Called It! Party Bingo (formerly Meeting Bingo) — Claude Code Project Context
 
 ## What this is
-Real-time multiplayer bingo for work meetings. Players join a room, get a unique 5×5 bingo card filled with corporate buzzwords, and mark tiles when they hear them in a meeting. First to complete a line (or other win condition) wins.
+Real-time multiplayer bingo with friends for any occasion: movie nights, matches, TV shows, parties and work meetings. Players join a room, get a unique 5×5 card from the room's word list, and mark tiles when the thing happens. First to complete a line (or other win condition) wins. Renamed from "Meeting Bingo" in Nov 2026; the package name and repo names did not change.
+
+Progress, open work and the product roadmap: see `docs/PROGRESS.md`.
 
 Deployed at: https://meeting-bingo-a52cc.web.app  
 Play Store package: `com.adziusmaster.meetingbingo`  
-GitHub: https://github.com/adziusmaster/meeting-bingo
+GitHub: https://github.com/Lech-Digital/meeting-bingo (work directly on `main`, no PRs)
 
 ## Stack
 - **Frontend:** React 18 + TypeScript + Vite
@@ -37,7 +39,7 @@ src/
   components/
     AdBanner.tsx        # Google AdSense — only renders in PROD (import.meta.env.PROD guard)
     game/
-      BingoBoard.tsx    # 5×5 grid with tile animations, theme support, called mode
+      BingoBoard.tsx    # 5×5 grid with tile animations, theme support, pending/voting call states
       PlayingView.tsx   # Board + scoreboard + reaction bar + chat panel
       WaitingView.tsx   # Pre-game lobby (word editor / locked word list)
       EndedView.tsx     # Win screen + confetti + near-miss boards + post-game stats
@@ -46,12 +48,14 @@ src/
       PlayersPanel.tsx  # Player list in waiting room
       WordEditor.tsx    # Word list textarea + category quick-picks
       LeaderboardPanel.tsx  # 8-hour + all-time leaderboard tabs
-      CalledWordsPanel.tsx  # Host word-calling UI (called mode only)
+      CallsFeed.tsx     # Party mode: recent calls with Objection / vote / host ruling buttons
+      CallPrompt.tsx    # Party mode: bottom bar for a fresh call (Objection!) or a vote
       ChatPanel.tsx     # In-game room chat
       PostGameStats.tsx # End-screen stats (closest player, total tiles, etc.)
       EmojiReactions.tsx   # Floating emoji overlay
       AchievementToast.tsx # Slide-in achievement unlock notification
   firebase.ts     # All Firestore + Auth operations
+  calls.ts        # Party mode logic: call states, objection/vote windows, marks from calls
   types.ts        # Shared TypeScript interfaces
   constants.ts    # DEFAULT_WORDS + word category packs + WORD_CATEGORIES map
   sounds.ts       # Web Audio API — playClick, playBingo, isSoundEnabled, setSoundEnabled
@@ -72,8 +76,12 @@ public/
 ```
 rooms/{code}
   code, createdBy, status ('waiting'|'playing'|'ended'), words[], winner,
-  wordsLocked, gameMode ('classic'|'called'), winCondition ('line'|'corners'|'x_pattern'|'blackout'),
-  calledWords[], createdAt
+  wordsLocked, gameMode ('classic' only; legacy), winCondition ('line'|'corners'|'x_pattern'|'blackout'),
+  markingMode ('party'|'honour'; missing on old rooms = honour), calledWords[] (legacy), createdAt, startedAt
+
+  calls/{callIdForWord(word)}          # party mode; one doc per word
+    word, calledBy, calledAt, status ('open'|'disputed'|'confirmed'|'rejected'),
+    disputedBy, disputedAt, votes{nickname: bool}, resolvedBy (host), rejectedBy[] (earlier overturned callers)
 
   players/{nickname}
     nickname, card[], marked[], hasWon, joinedAt
@@ -96,9 +104,10 @@ wins/{id}
 achievements/{nickname}/unlocked/{achievementId}  (optional subcollection approach)
 ```
 
-## Game modes
-- **Classic:** Players self-mark tiles when they hear a word. `player.marked[]` is updated on tile click.
-- **Called:** Host clicks words in CalledWordsPanel to call them. `room.calledWords[]` drives everything. Tiles are auto-highlighted via `computeCalledMarked(card, calledWords)`. Players cannot manually mark tiles.
+## Marking modes
+- **Party (default for new rooms):** A tap calls the tile for the whole room (`calls/` doc). Every card with that word gets it. Others can object within 20s; a disputed call goes to a room vote (majority; ties and 30s timeout go to the objector). The host can confirm/overturn any call. Call state is derived client-side from stored fields + clock (`getCallState` in `calls.ts`); marks come only from confirmed calls and `player.marked` is ignored. Firestore rules enforce who may call/object/vote/rule.
+- **Honour:** Players self-mark; `player.marked[]` is updated on tile click.
+- Old "Called" mode (host calls words) was removed; `calledWords[]` is a leftover.
 
 ## Win conditions
 - **Line:** Any row, column, or diagonal (12 possible lines)
@@ -121,9 +130,10 @@ Use `checkWinCondition(marked, condition)` and `getWinConditionCells(marked, con
 - Only renders in production (`import.meta.env.PROD`)
 
 ## Deploy workflow
-```bash
-npm run build && firebase deploy
-```
+- Pushing `main` deploys **hosting only** (GitHub Action).
+- **Firestore rules are NOT deployed by CI.** After changing `firestore.rules`: `npx firebase-tools deploy --only firestore:rules --project meeting-bingo-a52cc`.
+- Manual full deploy: `npm run build && npx firebase-tools deploy`.
+- `dist/` is tracked; don't commit local build output.
 Firebase project: `meeting-bingo-a52cc`
 
 ## TWA / Play Store notes
@@ -133,11 +143,16 @@ Firebase project: `meeting-bingo-a52cc`
 - Privacy policy required by Play Store: `https://meeting-bingo-a52cc.web.app/privacy.html`
 
 ## Monetization plan (not yet implemented)
-- All gameplay features are free (modes, win conditions, chat, achievements)
+- **Rule: the game is always free. No gameplay feature is ever behind a paywall.**
+- Money only from optional content: event/occasion packs (~€0.99), bundles, cosmetics
+- Never use trademarked event or franchise names in paid packs or store metadata ("Big Game", not "Super Bowl")
 - Cosmetics are paid: premium card themes (Sunset, Ocean, Midnight Rose, Arctic)
 - Current unlock path: win milestones (soft launch)
 - Future: Google Play Billing for instant unlock in Android app + Stripe for web
 - "Host unlocks = everyone in room sees it" model for win animations (future)
 
 ## Known Firebase rules
-The app uses permissive Firestore rules during development. Before production hardening, rules should be tightened so players can only write to their own player documents.
+Player docs are writable only by their owner (plus the host clearing cards between rounds); `calls/` is locked down. Still open: any signed-in user can update any room doc, and anyone can create `wins` docs (leaderboard spoofing). See `docs/PROGRESS.md`.
+
+## Testing rules and multiplayer locally
+Rules tests and multi-player browser runs use the Firestore + Auth emulators (`firebase-tools@13`; v14+ needs Java 21). For browser runs, temporarily connect the app to the emulators and expose `signInAnonymously` on `window`; never commit that hook.

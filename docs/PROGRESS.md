@@ -1,0 +1,93 @@
+# Progress and open work
+
+Last updated: 2026-11-19
+
+## Direction
+Pivot from "bingo for work meetings" to **party bingo for any occasion with friends**: movie nights, matches, TV shows, parties, and meetings too. The goal is to become popular.
+
+- **Always free:** no gameplay feature is ever paywalled.
+- **Money:** only from optional content (event packs around €0.99, bundles, cosmetics).
+- **New name:** **Called It! Party Bingo**.
+
+## Done (2026-11-19)
+- **Party marking** (commit `7d2b9c9`), the fix for "how do I know they really won?":
+  - **Calls are public:** a tap calls the tile for the whole room, and every card with that tile gets it.
+  - **Objection and vote:** anyone can object within 20s, then the room votes; ties and 30s timeouts go to the objector.
+  - **Host override:** the host can confirm or overturn any call.
+  - **Extras:** "Bingo on hold" banner, calls and overturned counts per player, receipts on the win screen.
+  - **Honour mode** (self-marking) is still available when creating a room.
+  - **Enforced server-side:** Firestore rules cover who can call, object, vote and rule (25 emulator tests passing).
+- **Bug fixes in production:**
+  - New users could fail to claim a nickname (two writes raced against each other).
+  - "Play again" was broken in multiplayer rooms (the rules blocked the host from resetting cards).
+- **Rename** to Called It! Party Bingo in the app header, login screen, page title, PWA manifest, share text and privacy policy. Package name `com.adziusmaster.meetingbingo` and the manifest `id` are unchanged.
+- **Deployed:** the hosting via push to main, and the Firestore rules manually.
+- **Play Store listing assets** are ready in `store-listing/`:
+  - `listing.md`: name, short and full description, category, tags.
+  - Six phone screenshots (1080×1920) with captions.
+  - Feature graphic (1024×500) and a full-bleed 512px icon.
+
+## Open: next steps
+1. **Publish the Play Store listing.** Not done yet, because Claude in Chrome wasn't connected (`/chrome` wasn't available in that session).
+   - In Play Console: Grow → Store presence → Main store listing → paste the text from `store-listing/listing.md`.
+   - Upload the icon, the feature graphic and the 6 screenshots, replacing the old ones.
+   - Save → Publishing overview → Send changes for review.
+   - Category: Game → Board; tags: Bingo, Party, Multiplayer, Casual, Board.
+2. **New AAB** so the phone launcher name changes from "Meeting Bingo" to "Called It!". Only needed for shell changes (name, icon, splash, billing).
+   - Needs the **upload keystore**. It wasn't found on this machine; look in the PWABuilder zip: `signing.keystore` plus `signing-key-info.txt`. Keep it outside the repo.
+   - Build with Bubblewrap using the existing package name, then upload the `.aab` in Play Console.
+   - The asset links fingerprint in `public/.well-known/assetlinks.json` must stay valid.
+3. **After a PC reset:**
+   - `npm ci`
+   - `npx firebase-tools login` (needed for rules deploys)
+   - Restore the keystore if found.
+
+## Known issues / tech debt
+- **Rooms are wide open:** any signed-in user can update any room doc (`firestore.rules`, `rooms/{roomCode}` update).
+- **Leaderboards can be spoofed:** anyone signed in can create `wins` docs.
+- **Billing placeholder:** `src/purchases.ts` has a hardcoded `'0'` USD PaymentRequest total. Check it before selling anything.
+- **TypeScript error:** `src/pages/LoginPage.tsx` has an unused `totalWins` state. `tsc` reports it, but `vite build` doesn't fail on it.
+- **Default content is still corporate:** the default word list (`DEFAULT_WORDS`) and the first category are workspace buzzwords.
+- **Franchise names in free packs:** Star Wars, GoT, etc. are tolerable as free fan lists but must never be sold or used in store metadata.
+
+## Roadmap (from the game-design review)
+**Biggest design problem:** the game ends at the first bingo, so in a 2-hour film the night is over at minute 30.
+
+### Next (about 2 weeks)
+- **Guest join without sign-in:** Firebase Anonymous Auth, a name per room, upgrade to Google later. QR code join, aiming for under 15 seconds from link to first tile.
+- **Podium scoring:** the game continues after the first line, with 🥇 first line, 🥈 second line and 💀 full house.
+- **"Marek needs: SOMEONE CRIES" banner:** a public one-away alert (`getOneAwayCells` exists).
+- **Occasion picker for hosts:** Movie night, Match day, TV, Party, Meetings, Custom, setting the pack, theme and defaults.
+- **Event-style hero packs,** with no trademarks: generic Movie Night, Match Day, Reality TV, Christmas Movies.
+- **Tighten room and wins rules.**
+
+### By month 2
+- **Shareable recap image** with awards (Most Objected, Robbed, Cursed Card, Prophet).
+- **Odds-tiered tiles** (likely, maybe, longshot) with balanced dealing.
+- **Write-in predictions:** each player writes predictions that get dealt into other players' cards.
+- **Late join and "Run it back":** keep the room and the scores.
+- **TV mode:** `/tv?room=` with QR code and live feed.
+- **Private pack creation** and sharing by link.
+- **Groups with monthly seasons,** plus push reminders.
+- **Paid packs, "host buys, everyone plays":** a generic SKU registry, entitlements checked server-side.
+- **Optional "Party rules" toggle:** forfeits, kept off the storefront because of the age rating.
+
+### By month 6
+- **Public live rooms for big events,** called by an operator from an admin console.
+- **"Tonight's Card" and ghost crowds** for solo play.
+- **AI pack generator,** free and rate-limited.
+- **Store and payments:** iOS build (Capacitor) and Stripe on the web.
+- **Public pack catalogue** with moderation, then a creator revenue share.
+- **Optional extras:** a Party Pass, and SEO pages for seasonal "bingo printable" searches.
+
+### Ideas rejected (and why)
+- **Bots:** bingo against bots is just a lottery.
+- **Daily Wordle-style card:** it needs a real event, so it was replaced by "Tonight's Card".
+- **Speech-recognition auto-marking:** it isn't truly on-device in a TWA, fails in noisy rooms, and takes away the fun of noticing.
+
+### Metrics to watch
+- Time from tapping the link to the first tile.
+- Guests per room.
+- Share of guests who go on to host.
+- Recap shares per game.
+- Share of groups that replay within 14 days.

@@ -18,6 +18,10 @@ import {
   arrayUnion,
   arrayRemove,
   increment,
+  runTransaction,
+  FieldPath,
+  writeBatch,
+  type Timestamp,
 } from 'firebase/firestore'
 import {
   getAuth,
@@ -27,7 +31,8 @@ import {
   GoogleAuthProvider,
   type User,
 } from 'firebase/auth'
-import type { Room, Player, Reaction, ChatMessage, GameMode, WinCondition } from './types'
+import type { Room, Player, Reaction, ChatMessage, WinCondition, MarkingMode, Call } from './types'
+import { callIdForWord } from './calls'
 
 const firebaseConfig = {
   apiKey: "AIzaSyCC3bCK8naG6NwYFuf5gyzPhMB2RnQePzE",
@@ -262,11 +267,12 @@ export async function createRoom(
   nickname: string,
   words: string[],
   winCondition: WinCondition = 'line',
+  markingMode: MarkingMode = 'party',
 ): Promise<string> {
   const code = generateRoomCode()
   await setDoc(doc(db, 'rooms', code), {
     code, words, status: 'waiting', createdBy: nickname, winner: null, wordsLocked: false,
-    gameMode: 'classic', winCondition,
+    gameMode: 'classic', winCondition, markingMode,
     createdAt: serverTimestamp(),
   })
   await setDoc(doc(db, 'rooms', code, 'players', nickname), {
@@ -299,7 +305,7 @@ export async function updateWords(roomCode: string, words: string[]): Promise<vo
 }
 
 export async function startGame(roomCode: string): Promise<void> {
-  await updateDoc(doc(db, 'rooms', roomCode), { status: 'playing' })
+  await updateDoc(doc(db, 'rooms', roomCode), { status: 'playing', startedAt: serverTimestamp() })
 }
 
 export async function initPlayerCard(roomCode: string, nickname: string, wordPool: string[]): Promise<void> {
@@ -315,9 +321,22 @@ export async function markTile(roomCode: string, nickname: string, marked: boole
   await updateDoc(doc(db, 'rooms', roomCode, 'players', nickname), { marked })
 }
 
-export async function announceWinner(roomCode: string, nickname: string, playerCount: number): Promise<void> {
+/**
+ * Ends the round with this player as the winner. In party mode one call can complete
+ * several cards at once, so the room update is a transaction: only the first claim wins.
+ * Returns false if someone else already won.
+ */
+export async function announceWinner(roomCode: string, nickname: string, playerCount: number): Promise<boolean> {
+  const roomRef = doc(db, 'rooms', roomCode)
+  const won = await runTransaction(db, async tx => {
+    const snap = await tx.get(roomRef)
+    const data = snap.data() as Room | undefined
+    if (!data || data.status !== 'playing' || data.winner) return false
+    tx.update(roomRef, { status: 'ended', winner: nickname })
+    return true
+  })
+  if (!won) return false
   const ops: Promise<unknown>[] = [
-    updateDoc(doc(db, 'rooms', roomCode), { status: 'ended', winner: nickname }),
     updateDoc(doc(db, 'rooms', roomCode, 'players', nickname), { hasWon: true }),
     setDoc(doc(db, 'users', nickname), { totalWins: increment(1) }, { merge: true }),
   ]
@@ -325,6 +344,7 @@ export async function announceWinner(roomCode: string, nickname: string, playerC
     ops.push(addDoc(collection(db, 'wins'), { nickname, roomCode, wonAt: serverTimestamp() }))
   }
   await Promise.all(ops)
+  return true
 }
 
 export async function resetPlayerCards(roomCode: string): Promise<void> {
@@ -332,6 +352,15 @@ export async function resetPlayerCards(roomCode: string): Promise<void> {
   await Promise.all(
     snap.docs.map(d => updateDoc(d.ref, { card: [], marked: [], hasWon: false }))
   )
+}
+
+export async function clearCalls(roomCode: string): Promise<void> {
+  const snap = await getDocs(collection(db, 'rooms', roomCode, 'calls'))
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const batch = writeBatch(db)
+    snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref))
+    await batch.commit()
+  }
 }
 
 export async function resetGame(roomCode: string): Promise<void> {
@@ -506,4 +535,76 @@ export async function blockUser(nickname: string, targetNickname: string): Promi
 
 export async function unblockUser(nickname: string, targetNickname: string): Promise<void> {
   await setDoc(doc(db, 'users', nickname), { blockedUsers: arrayRemove(targetNickname) }, { merge: true })
+}
+
+// ── Party mode calls ───────────────────────────────────────────
+
+function callRef(roomCode: string, word: string) {
+  return doc(db, 'rooms', roomCode, 'calls', callIdForWord(word))
+}
+
+function toMs(t: unknown): number {
+  return t && typeof (t as Timestamp).toMillis === 'function' ? (t as Timestamp).toMillis() : Date.now()
+}
+
+export function subscribeToCalls(roomCode: string, cb: (calls: Call[]) => void): () => void {
+  return onSnapshot(collection(db, 'rooms', roomCode, 'calls'), snap => {
+    cb(snap.docs.map(d => {
+      const data = d.data({ serverTimestamps: 'estimate' })
+      return {
+        id: d.id,
+        word: data.word,
+        calledBy: data.calledBy,
+        calledAtMs: toMs(data.calledAt),
+        status: data.status,
+        disputedBy: data.disputedBy,
+        disputedAtMs: data.disputedAt ? toMs(data.disputedAt) : undefined,
+        votes: data.votes ?? {},
+        resolvedBy: data.resolvedBy,
+        rejectedBy: data.rejectedBy ?? [],
+      } as Call
+    }))
+  })
+}
+
+/**
+ * Calls a word for the whole room. `previous` is the existing call for this word when it was
+ * overturned; its caller is added to the word's rejectedBy history.
+ */
+export async function makeCall(roomCode: string, nickname: string, word: string, previous?: Call): Promise<void> {
+  await setDoc(callRef(roomCode, word), {
+    word,
+    calledBy: nickname,
+    calledAt: serverTimestamp(),
+    status: 'open',
+    votes: {},
+    rejectedBy: previous ? [...(previous.rejectedBy ?? []), previous.calledBy] : [],
+  })
+}
+
+/** The caller takes back their own call while it is still open. */
+export async function withdrawCall(roomCode: string, word: string): Promise<void> {
+  await deleteDoc(callRef(roomCode, word))
+}
+
+export async function disputeCall(roomCode: string, nickname: string, word: string): Promise<void> {
+  await updateDoc(callRef(roomCode, word), {
+    status: 'disputed',
+    disputedBy: nickname,
+    disputedAt: serverTimestamp(),
+    votes: { [nickname]: false },
+  })
+}
+
+export async function voteOnCall(roomCode: string, nickname: string, word: string, happened: boolean): Promise<void> {
+  // FieldPath, not a dotted string: nicknames may contain dots
+  await updateDoc(callRef(roomCode, word), new FieldPath('votes', nickname), happened)
+}
+
+/** Host ruling: confirms or overturns a call, overriding any vote. */
+export async function ruleOnCall(roomCode: string, host: string, word: string, happened: boolean): Promise<void> {
+  await updateDoc(callRef(roomCode, word), {
+    status: happened ? 'confirmed' : 'rejected',
+    resolvedBy: host,
+  })
 }

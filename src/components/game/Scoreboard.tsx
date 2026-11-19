@@ -4,13 +4,16 @@ import Typography from '@mui/material/Typography'
 import LinearProgress from '@mui/material/LinearProgress'
 import { useTheme } from '@mui/material/styles'
 import type { Player } from '../../types'
+import type { CallRecord } from '../../calls'
 
 interface ScoreboardProps {
   players: Player[]
   nickname: string
+  /** Party mode: each player's calls and how many the room overturned. */
+  records?: Record<string, CallRecord>
 }
 
-export default function Scoreboard({ players, nickname }: ScoreboardProps) {
+export default function Scoreboard({ players, nickname, records }: ScoreboardProps) {
   const { palette } = useTheme()
   const isDark = palette.mode === 'dark'
 
@@ -48,9 +51,17 @@ export default function Scoreboard({ players, nickname }: ScoreboardProps) {
               background: p.hasWon ? 'rgba(16,185,129,0.07)' : undefined,
             }}
           >
-            <Typography variant="caption" noWrap sx={{ fontWeight: 600 }}>
-              {p.hasWon ? '🏆 ' : ''}{p.nickname}{p.nickname === nickname ? ' ★' : ''}
-            </Typography>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="caption" noWrap sx={{ fontWeight: 600, display: 'block' }}>
+                {p.hasWon ? '🏆 ' : ''}{p.nickname}{p.nickname === nickname ? ' ★' : ''}
+              </Typography>
+              {records && (
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', fontSize: '0.62rem' }}>
+                  {records[p.nickname]?.calls ?? 0} calls
+                  {(records[p.nickname]?.overturned ?? 0) > 0 && ` · ${records[p.nickname].overturned} overturned 🤥`}
+                </Typography>
+              )}
+            </Box>
             <LinearProgress
               variant="determinate"
               value={pct}

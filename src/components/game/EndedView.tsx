@@ -6,8 +6,10 @@ import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import { keyframes } from '@emotion/react'
 import confetti from 'canvas-confetti'
-import { getWinningCells } from '../../firebase'
+import { getWinningCells, getWinConditionCells } from '../../firebase'
 import PostGameStats from './PostGameStats'
+import { formatGameTime } from './CallsFeed'
+import { sameWord, type ResolvedCall } from '../../calls'
 import type { Room, Player, WinCondition } from '../../types'
 import type { CardTheme } from '../../themes'
 import AdBanner from '../AdBanner'
@@ -25,6 +27,46 @@ interface EndedViewProps {
   cardTheme?: CardTheme
   onReset: () => void
   onLeave: () => void
+  /** Party mode: the round's calls, used to show who called each winning tile. */
+  calls?: ResolvedCall[]
+  startedAtMs?: number | null
+}
+
+/** The winning tiles with who called each one and when: the "show me your card" check. */
+function Receipts({ winner, calls, startedAtMs, winCondition }: {
+  winner: Player
+  calls: ResolvedCall[]
+  startedAtMs: number | null
+  winCondition: WinCondition
+}) {
+  const cells = [...getWinConditionCells(winner.marked ?? [], winCondition)].sort((a, b) => a - b)
+  const rows = cells
+    .map(i => winner.card[i])
+    .filter(word => word !== 'FREE')
+    .map(word => ({ word, call: calls.find(c => sameWord(c.word, word) && c.state !== 'rejected') }))
+    .sort((a, b) => (a.call?.calledAtMs ?? 0) - (b.call?.calledAtMs ?? 0))
+  if (rows.length === 0) return null
+
+  return (
+    <Paper sx={{ maxWidth: 520, width: '100%', p: 2.5 }}>
+      <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 700, display: 'block', mb: 1 }}>
+        Receipts
+      </Typography>
+      <Box component="ol" sx={{ m: 0, pl: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        {rows.map(({ word, call }) => (
+          <Box component="li" key={word} sx={{ display: 'flex', gap: 1, alignItems: 'baseline' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', minWidth: 40 }}>
+              {call ? formatGameTime(call.calledAtMs, startedAtMs) : '—'}
+            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 700, flex: 1 }}>{word}</Typography>
+            <Typography variant="caption" color="text.secondary" noWrap>
+              {call ? <>called by {call.calledBy}{call.disputedBy ? ' · survived an objection' : ''}{call.resolvedBy ? ' · host ruled' : ''}</> : ''}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+    </Paper>
+  )
 }
 
 function MiniBoard({ player }: { player: Player }) {
@@ -66,7 +108,9 @@ function MiniBoard({ player }: { player: Player }) {
   )
 }
 
-export default function EndedView({ room, nickname, players, isCreator, cardTheme, onReset, onLeave }: EndedViewProps) {
+export default function EndedView({
+  room, nickname, players, isCreator, cardTheme, onReset, onLeave, calls, startedAtMs = null,
+}: EndedViewProps) {
   const iWon = room.winner === nickname
 
   useEffect(() => {
@@ -78,6 +122,7 @@ export default function EndedView({ room, nickname, players, isCreator, cardThem
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const activePlayers = players.filter(p => p.card?.length === 25)
+  const winnerPlayer = activePlayers.find(p => p.nickname === room.winner)
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', p: 2, gap: 2 }}>
@@ -110,7 +155,7 @@ export default function EndedView({ room, nickname, players, isCreator, cardThem
         </Typography>
 
         <Typography variant="body2" color="text.secondary">
-          {iWon ? "That's you — nice ears!" : 'Better luck next meeting.'}
+          {iWon ? "That's you — nice ears!" : 'Better luck next round.'}
         </Typography>
 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, width: '100%', mt: 1 }}>
@@ -129,6 +174,15 @@ export default function EndedView({ room, nickname, players, isCreator, cardThem
 
         <AdBanner />
       </Paper>
+
+      {calls && winnerPlayer && (
+        <Receipts
+          winner={winnerPlayer}
+          calls={calls}
+          startedAtMs={startedAtMs}
+          winCondition={(room.winCondition ?? 'line') as WinCondition}
+        />
+      )}
 
       {/* Near-miss boards */}
       {activePlayers.length > 1 && (

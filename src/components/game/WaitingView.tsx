@@ -106,7 +106,7 @@ export default function WaitingView({
       {/* Game mode info pill */}
       <Box sx={{ width: '100%', display: 'flex', justifyContent: 'center', mt: 0.5 }}>
         <Chip
-          label={`${condLabel} win`}
+          label={`${condLabel} win · ${room.markingMode === 'party' ? 'Party marking' : 'Honour marking'}`}
           size="small"
           variant="outlined"
           sx={{ fontSize: '0.72rem', fontWeight: 600 }}

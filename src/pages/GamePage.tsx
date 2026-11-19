@@ -15,7 +15,12 @@ import {
   leaveRoom,
   getBlockedUsers,
   blockUser,
+  subscribeToCalls, makeCall, withdrawCall, disputeCall, voteOnCall, ruleOnCall, clearCalls,
 } from '../firebase'
+import {
+  resolveCalls, wordsInState, markedFromWords, playersWithCallMarks, callRecords,
+  sameWord, CALL_COOLDOWN_MS, VOTE_WINDOW_MS, type ResolvedCall,
+} from '../calls'
 import { DEFAULT_WORDS } from '../constants'
 import { playClick, playBingo } from '../sounds'
 import { isSoundEnabled, setSoundEnabled } from '../sounds'
@@ -25,7 +30,8 @@ import WaitingView from '../components/game/WaitingView'
 import PlayingView from '../components/game/PlayingView'
 import EndedView from '../components/game/EndedView'
 import AchievementToast from '../components/game/AchievementToast'
-import type { Room, Player, Reaction, ChatMessage, WinCondition } from '../types'
+import CallPrompt from '../components/game/CallPrompt'
+import type { Room, Player, Reaction, ChatMessage, WinCondition, Call } from '../types'
 import { CARD_THEMES } from '../themes'
 import type { CardTheme } from '../themes'
 
@@ -48,6 +54,10 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
   const [cardTheme, setCardTheme] = useState<CardTheme>(CARD_THEMES[0])
   const [newAchievements, setNewAchievements] = useState<string[]>([])
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled())
+  const [rawCalls, setRawCalls] = useState<Call[]>([])
+  const [now, setNow] = useState(() => Date.now())
+  const [callError, setCallError] = useState('')
+  const lastCallAt = useRef(0)
   const didInitCard   = useRef(false)
   const didAnnounce   = useRef(false)
   const didFirstRoomLoad = useRef(false)
@@ -58,6 +68,22 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
   useEffect((): (() => void) => subscribeToPlayers(roomCode, setPlayers), [roomCode])
   useEffect((): (() => void) => subscribeToReactions(roomCode, setReactions), [roomCode])
   useEffect((): (() => void) => subscribeToChatMessages(roomCode, setMessages), [roomCode])
+  useEffect((): (() => void) => subscribeToCalls(roomCode, setRawCalls), [roomCode])
+
+  const partyMode = room?.markingMode === 'party'
+
+  // Party mode: call states depend on the clock, so re-render once a second while playing
+  useEffect(() => {
+    if (!partyMode || room?.status !== 'playing') return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [partyMode, room?.status])
+
+  useEffect(() => {
+    if (!callError) return
+    const t = setTimeout(() => setCallError(''), 3500)
+    return () => clearTimeout(t)
+  }, [callError])
 
   // Load card theme and initial achievements
   useEffect(() => {
@@ -112,7 +138,16 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
 
   // Determine win condition
   const winCondition: WinCondition = room?.winCondition ?? 'line'
-  const computedMarked = player?.marked ?? []
+  const voterCount = Math.max(1, players.filter(p => p.card?.length === 25).length)
+  // Once the round is over the ticker stops, so resolve against the current time
+  const callNow = room?.status === 'playing' ? now : Date.now()
+  const calls: ResolvedCall[] = partyMode ? resolveCalls(rawCalls, voterCount, callNow) : []
+  const confirmedWords = wordsInState(calls, ['confirmed'])
+  // In party mode marks come only from confirmed calls; self-reported marks are ignored
+  const computedMarked = partyMode
+    ? (player?.card?.length === 25 ? markedFromWords(player.card, confirmedWords) : [])
+    : (player?.marked ?? [])
+  const viewPlayers = partyMode ? playersWithCallMarks(players, confirmedWords) : players
 
   // Check for win after every tile toggle
   useEffect(() => {
@@ -121,13 +156,14 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
     if (room.winner || didAnnounce.current) return
     if (checkWinCondition(computedMarked, winCondition)) {
       didAnnounce.current = true
-      playBingo()
-      hapticWin()
-      announceWinner(roomCode, nickname, players.length)
-
-      // Check achievements
       const markedCount = computedMarked.filter(Boolean).length
-      checkAchievementsAsync(markedCount, winCondition)
+      // In party mode one call can complete several cards; only the first claim wins
+      announceWinner(roomCode, nickname, players.length).then(won => {
+        if (!won) return
+        playBingo()
+        hapticWin()
+        checkAchievementsAsync(markedCount, winCondition)
+      })
     }
   }, [computedMarked, room?.status, room?.winner]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -145,7 +181,7 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
       if (wc === 'blackout') unlock('blackout')
 
       // underdog: win when another player had more tiles marked
-      const othersMax = players.filter(p => p.nickname !== nickname)
+      const othersMax = viewPlayers.filter(p => p.nickname !== nickname)
         .reduce((max, p) => Math.max(max, p.marked?.filter(Boolean).length ?? 0), 0)
       if (othersMax > markedCount) unlock('underdog')
 
@@ -169,6 +205,7 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
   }
 
   async function handleTile(index: number) {
+    if (partyMode) return handleCallTile(index)
     if (!player?.marked || player.marked.length !== 25) return
     if (player.card[index] === 'FREE') return
     if (room?.status !== 'playing' || room?.winner) return
@@ -177,6 +214,44 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
     const newMarked = [...player.marked]
     newMarked[index] = !newMarked[index]
     await markTile(roomCode, nickname, newMarked)
+  }
+
+  // Party mode: tapping a tile calls it for the whole room, or takes back your own pending call
+  async function handleCallTile(index: number) {
+    if (!player || player.card.length !== 25) return
+    const word = player.card[index]
+    if (word === 'FREE' || room?.status !== 'playing' || room?.winner) return
+    const existing = calls.find(c => sameWord(c.word, word))
+    try {
+      if (existing && existing.state === 'pending' && existing.calledBy === nickname) {
+        await withdrawCall(roomCode, word)
+        return
+      }
+      if (existing && existing.state !== 'rejected') return
+      // A vote decided early by majority stays "disputed" until its window closes
+      if (existing && existing.status === 'disputed' && Date.now() - (existing.disputedAtMs ?? 0) < VOTE_WINDOW_MS) {
+        setCallError('Wait for the vote to close before calling it again.')
+        return
+      }
+      if (Date.now() - lastCallAt.current < CALL_COOLDOWN_MS) {
+        setCallError('Easy there, one call every few seconds.')
+        return
+      }
+      lastCallAt.current = Date.now()
+      playClick()
+      hapticClick()
+      await makeCall(roomCode, nickname, word, existing)
+    } catch {
+      setCallError('Someone else just called that one.')
+    }
+  }
+
+  async function runCallAction(action: () => Promise<void>) {
+    try {
+      await action()
+    } catch {
+      setCallError("That call has moved on, it's too late for that.")
+    }
   }
 
   async function handleLeave() {
@@ -192,6 +267,7 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
     setWordInput(currentWords.join('\n'))
     await updateWords(roomCode, currentWords)
     await resetPlayerCards(roomCode)
+    await clearCalls(roomCode)
     await resetGame(roomCode)
   }
 
@@ -220,6 +296,7 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
   }
 
   const isCreator  = room.createdBy === nickname
+  const startedAtMs = room.startedAt?.toMillis?.() ?? null
   const winCells   = computedMarked.length === 25
     ? getWinConditionCells(computedMarked, winCondition)
     : new Set<number>()
@@ -227,13 +304,53 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
     ? getOneAwayCells(computedMarked, winCondition)
     : new Set<number>()
 
+  const pendingCells = new Set<number>()
+  const votingCells  = new Set<number>()
+  const lockedCells  = new Set<number>()
+  if (partyMode && player.card.length === 25) {
+    player.card.forEach((word, i) => {
+      const c = calls.find(call => sameWord(call.word, word))
+      if (!c || c.state === 'rejected') return
+      if (c.state === 'pending') pendingCells.add(i)
+      if (c.state === 'voting') votingCells.add(i)
+      if (c.state !== 'pending' || c.calledBy !== nickname) lockedCells.add(i)
+    })
+  }
+
+  // Bingos that only need calls still under objection or vote: shown as "on hold" drama
+  const pendingWords = wordsInState(calls, ['confirmed', 'pending', 'voting'])
+  const bingosOnHold = partyMode && room.status === 'playing' && !room.winner
+    ? viewPlayers
+        .filter(p => p.card?.length === 25)
+        .filter(p => !checkWinCondition(p.marked, winCondition)
+          && checkWinCondition(markedFromWords(p.card, pendingWords), winCondition))
+        .map(p => p.nickname)
+    : []
+
+  const partyProps = partyMode ? {
+    calls,
+    now,
+    startedAtMs,
+    records: callRecords(calls),
+    pendingCells,
+    votingCells,
+    lockedCells,
+    bingosOnHold,
+    onObject: (c: ResolvedCall) => runCallAction(() => disputeCall(roomCode, nickname, c.word)),
+    onVote: (c: ResolvedCall, happened: boolean) => runCallAction(() => voteOnCall(roomCode, nickname, c.word, happened)),
+    onWithdraw: (c: ResolvedCall) => runCallAction(() => withdrawCall(roomCode, c.word)),
+    onRule: (c: ResolvedCall, happened: boolean) => runCallAction(() => ruleOnCall(roomCode, nickname, c.word, happened)),
+  } : undefined
+
   if (room.status === 'ended') {
     return (
       <>
         <EndedView
           room={room}
           nickname={nickname}
-          players={players}
+          players={viewPlayers}
+          calls={partyMode ? calls : undefined}
+          startedAtMs={startedAtMs}
           isCreator={isCreator}
           cardTheme={cardTheme}
           onReset={handleReset}
@@ -278,7 +395,8 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
             <PlayingView
               room={room}
               player={player}
-              players={players}
+              players={viewPlayers}
+              party={partyProps}
               nickname={nickname}
               winCells={winCells}
               oneAwayCells={oneAwayCells}
@@ -298,6 +416,26 @@ export default function GamePage({ roomCode, nickname, onLeave }: GamePageProps)
               onToggleSound={handleToggleSound}
             />
           )
+      )}
+
+      {partyProps && room.status === 'playing' && !room.winner && (
+        <CallPrompt
+          calls={calls}
+          nickname={nickname}
+          now={now}
+          onObject={partyProps.onObject}
+          onVote={partyProps.onVote}
+        />
+      )}
+
+      {callError && (
+        <Box role="alert" sx={{
+          position: 'fixed', top: 72, left: '50%', transform: 'translateX(-50%)', zIndex: 1300,
+          px: 2, py: 1, borderRadius: 2, bgcolor: 'background.paper', border: '1px solid',
+          borderColor: 'warning.main', boxShadow: 6, fontSize: '0.85rem', fontWeight: 600,
+        }}>
+          {callError}
+        </Box>
       )}
 
       {newAchievements.length > 0 && (

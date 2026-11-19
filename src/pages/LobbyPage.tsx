@@ -11,7 +11,7 @@ import Chip from '@mui/material/Chip'
 import SettingsIcon from '@mui/icons-material/Settings'
 import { createRoom, joinRoom } from '../firebase'
 import { DEFAULT_WORDS } from '../constants'
-import type { WinCondition } from '../types'
+import type { WinCondition, MarkingMode } from '../types'
 
 interface LobbyPageProps {
   nickname: string
@@ -26,6 +26,11 @@ const WIN_CONDITIONS: { value: WinCondition; label: string }[] = [
   { value: 'blackout', label: 'Blackout' },
 ]
 
+const MARKING_MODES: { value: MarkingMode; label: string; hint: string }[] = [
+  { value: 'party', label: 'Party', hint: 'Tapping a tile calls it for the whole room. Anyone can object, and the room votes.' },
+  { value: 'honour', label: 'Honour', hint: 'Everyone marks their own card. Good for playing apart, on trust.' },
+]
+
 export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPageProps) {
   const [joinCode, setJoinCode] = useState(
     () => new URLSearchParams(window.location.search).get('room') ?? ''
@@ -35,12 +40,13 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
   const [joining, setJoining] = useState(false)
   const [showCreateSettings, setShowCreateSettings] = useState(false)
   const [winCondition, setWinCondition] = useState<WinCondition>('line')
+  const [markingMode, setMarkingMode] = useState<MarkingMode>('party')
 
   async function handleCreate() {
     setCreating(true)
     setError('')
     try {
-      const code = await createRoom(nickname, DEFAULT_WORDS, winCondition)
+      const code = await createRoom(nickname, DEFAULT_WORDS, winCondition, markingMode)
       onJoin(code)
     } catch (e) {
       setError((e as Error).message)
@@ -111,6 +117,29 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
                   />
                 ))}
               </Box>
+            </Box>
+
+            {/* Marking mode */}
+            <Box>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+                Marking
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                {MARKING_MODES.map(m => (
+                  <Chip
+                    key={m.value}
+                    label={m.label}
+                    size="small"
+                    onClick={() => setMarkingMode(m.value)}
+                    color={markingMode === m.value ? 'primary' : 'default'}
+                    variant={markingMode === m.value ? 'filled' : 'outlined'}
+                    sx={{ fontWeight: 600 }}
+                  />
+                ))}
+              </Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                {MARKING_MODES.find(m => m.value === markingMode)?.hint}
+              </Typography>
             </Box>
 
             <Box sx={{ display: 'flex', gap: 1 }}>

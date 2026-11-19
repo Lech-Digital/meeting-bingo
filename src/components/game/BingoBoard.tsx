@@ -21,7 +21,18 @@ interface BingoBoardProps {
   disabled: boolean
   onTileClick: (index: number) => void
   theme?: CardTheme
+  /** Party mode: tiles whose call is waiting out the objection window. */
+  pendingCells?: Set<number>
+  /** Party mode: tiles whose call is being voted on. */
+  votingCells?: Set<number>
+  /** Tiles that can't be tapped (e.g. confirmed calls, or someone else's pending call). */
+  lockedCells?: Set<number>
 }
+
+const pendingPulse = keyframes`
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.55; }
+`
 
 function makePulseWin(rgb: string) {
   return keyframes`
@@ -44,6 +55,7 @@ function tileStyle(
   isOneAway: boolean,
   t: CardTheme,
   isDark: boolean,
+  callState: 'pending' | 'voting' | null,
 ) {
   if (isFree) {
     return {
@@ -70,6 +82,16 @@ function tileStyle(
       animation: `${markPop} 0.32s ease`,
     }
   }
+  if (callState) {
+    const rgb = callState === 'voting' ? '249,115,22' : t.markedColorRgb
+    return {
+      background: `rgba(${rgb},0.1)`,
+      borderColor: `rgba(${rgb},0.75)`,
+      borderStyle: 'dashed',
+      color: isDark ? `rgb(${rgb})` : '#334155',
+      animation: `${pendingPulse} 1.4s ease-in-out infinite`,
+    }
+  }
   if (isOneAway) {
     const oap = makeOneAwayPulse(t.oneAwayColorRgb)
     return {
@@ -88,6 +110,7 @@ function tileStyle(
 
 export default function BingoBoard({
   card, marked, winCells, oneAwayCells, disabled, onTileClick, theme: cardTheme,
+  pendingCells, votingCells, lockedCells,
 }: BingoBoardProps) {
   const muiTheme = useTheme()
   const isDark = muiTheme.palette.mode === 'dark'
@@ -120,14 +143,20 @@ export default function BingoBoard({
           const isFree     = word === 'FREE'
           const isMarked   = marked[i]
           const isWinning  = winCells.has(i)
-          const isOneAway  = !isMarked && !isWinning && oneAwayCells.has(i)
+          const callState  = isMarked ? null
+            : votingCells?.has(i) ? 'voting'
+            : pendingCells?.has(i) ? 'pending'
+            : null
+          const isOneAway  = !isMarked && !isWinning && !callState && oneAwayCells.has(i)
 
           return (
             <ButtonBase
               key={i}
               onClick={() => onTileClick(i)}
-              disabled={isFree || disabled}
+              disabled={isFree || disabled || !!lockedCells?.has(i)}
+              aria-label={callState === 'voting' ? `${word} (being voted on)` : callState === 'pending' ? `${word} (called, waiting for objections)` : undefined}
               sx={{
+                position: 'relative',
                 width: 'clamp(62px, 14vw, 96px)',
                 height: 'clamp(62px, 14vw, 96px)',
                 borderRadius: '10px',
@@ -151,9 +180,14 @@ export default function BingoBoard({
                   boxShadow: '0 4px 16px rgba(59,130,246,0.2)',
                 },
                 '&:active:not(.Mui-disabled)': { transform: 'scale(0.96)' },
-                ...tileStyle(isFree, isMarked, isWinning, isOneAway, t, isDark),
+                ...tileStyle(isFree, isMarked, isWinning, isOneAway, t, isDark, callState),
               }}
             >
+              {callState && (
+                <Box component="span" aria-hidden sx={{ position: 'absolute', top: 2, right: 3, fontSize: '0.6rem' }}>
+                  {callState === 'voting' ? '\u2696\uFE0F' : '\u23F3'}
+                </Box>
+              )}
               {word}
             </ButtonBase>
           )

@@ -33,6 +33,81 @@ service cloud.firestore {
         allow read: if true;
         allow create: if request.auth != null;
       }
+
+      // ── Party mode calls ─────────────────────────────────────
+      // One doc per word (deterministic ID). A call marks the word on every card that has it.
+      // Others can object within 20s, then the room votes; the host can rule at any time.
+      match /calls/{callId} {
+        function myNick() {
+          return get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname;
+        }
+        function room() {
+          return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+        }
+        function isPlayer(nick) {
+          return exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(nick));
+        }
+        function changed() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+        // A fresh call by me, for a word on my own card, while the round is running
+        function validNewCall() {
+          let d = request.resource.data;
+          return d.calledBy == myNick()
+            && d.status == 'open'
+            && d.calledAt == request.time
+            && d.votes.size() == 0
+            && d.word is string
+            && room().status == 'playing'
+            && d.word in get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(myNick())).data.card;
+        }
+
+        allow read: if true;
+
+        allow create: if request.auth != null
+          && validNewCall()
+          && request.resource.data.rejectedBy.size() == 0;
+
+        allow update: if request.auth != null && room().status == 'playing' && (
+          // Objection: someone other than the caller, within the objection window
+          (resource.data.status == 'open'
+            && request.time < resource.data.calledAt + duration.value(20, 's')
+            && changed().hasOnly(['status', 'disputedBy', 'disputedAt', 'votes'])
+            && request.resource.data.status == 'disputed'
+            && request.resource.data.disputedBy == myNick()
+            && myNick() != resource.data.calledBy
+            && isPlayer(myNick())
+            && request.resource.data.disputedAt == request.time
+            && request.resource.data.votes.keys().hasOnly([myNick()]))
+          ||
+          // Vote: a player changes only their own vote while the call is disputed
+          (resource.data.status == 'disputed'
+            && changed().hasOnly(['votes'])
+            && isPlayer(myNick())
+            && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([myNick()]))
+          ||
+          // Host ruling: overrides any vote
+          (room().createdBy == myNick()
+            && changed().hasOnly(['status', 'resolvedBy'])
+            && request.resource.data.status in ['confirmed', 'rejected']
+            && request.resource.data.resolvedBy == myNick())
+          ||
+          // Re-call after the previous call was overturned (or its vote window ran out);
+          // the previous caller is added to the word's history
+          ((resource.data.status == 'rejected'
+              || (resource.data.status == 'disputed'
+                  && request.time > resource.data.disputedAt + duration.value(30, 's')))
+            && validNewCall()
+            && request.resource.data.rejectedBy.size() == resource.data.rejectedBy.size() + 1)
+        );
+
+        // The caller takes back their own open call; the host clears calls between rounds
+        allow delete: if request.auth != null && (
+          (resource.data.calledBy == myNick() && resource.data.status == 'open'
+            && request.time < resource.data.calledAt + duration.value(20, 's'))
+          || room().createdBy == myNick()
+        );
+      }
     }
 
     // ── Users ──────────────────────────────────────────────────

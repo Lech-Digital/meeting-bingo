@@ -7,8 +7,25 @@ import BingoBoard from './BingoBoard'
 import Scoreboard from './Scoreboard'
 import EmojiReactions from './EmojiReactions'
 import ChatPanel from './ChatPanel'
+import CallsFeed from './CallsFeed'
 import type { Room, Player, Reaction, ChatMessage } from '../../types'
+import type { ResolvedCall, CallRecord } from '../../calls'
 import type { CardTheme } from '../../themes'
+
+export interface PartyPlayProps {
+  calls: ResolvedCall[]
+  now: number
+  startedAtMs: number | null
+  records: Record<string, CallRecord>
+  pendingCells: Set<number>
+  votingCells: Set<number>
+  lockedCells: Set<number>
+  bingosOnHold: string[]
+  onObject: (call: ResolvedCall) => void
+  onVote: (call: ResolvedCall, happened: boolean) => void
+  onWithdraw: (call: ResolvedCall) => void
+  onRule: (call: ResolvedCall, happened: boolean) => void
+}
 
 const REACTION_EMOJIS = ['\uD83D\uDD25', '\uD83D\uDE02', '\uD83D\uDE31', '\uD83D\uDC4F', '\uD83D\uDC80', '\uD83C\uDF89']
 
@@ -30,12 +47,14 @@ interface PlayingViewProps {
   cardTheme?: CardTheme
   soundEnabled: boolean
   onToggleSound: () => void
+  /** Present in party mode, where tiles are marked by calls the room can dispute. */
+  party?: PartyPlayProps
 }
 
 export default function PlayingView({
   room, player, players, nickname, winCells, oneAwayCells, reactions, onTileClick, onReact,
   messages, onSendMessage, blockedUsers, onUserBlocked, computedMarked, cardTheme,
-  soundEnabled, onToggleSound,
+  soundEnabled, onToggleSound, party,
 }: PlayingViewProps) {
   const isHost = room.createdBy === nickname
   const displayMarked = computedMarked ?? player.marked
@@ -57,12 +76,31 @@ export default function PlayingView({
         </Box>
       )}
 
+      {party && !room.winner && party.bingosOnHold.length > 0 && (
+        <Box
+          role="status"
+          sx={{
+            textAlign: 'center',
+            py: 0.75,
+            px: 1,
+            bgcolor: 'warning.main',
+            color: 'warning.contrastText',
+            fontWeight: 800,
+            fontSize: '0.9rem',
+          }}
+        >
+          {'\u23F3'} Bingo on hold: {party.bingosOnHold.map(n => n === nickname ? 'you' : n).join(', ')}
+          {' '}— waiting for the last call to stand
+        </Box>
+      )}
+
       <Box
         sx={{
           display: 'flex',
           flexWrap: 'wrap',
           gap: 1.5,
           p: 1.5,
+          pb: party ? 12 : 1.5,
           justifyContent: 'center',
           alignItems: 'flex-start',
           flex: 1,
@@ -77,6 +115,9 @@ export default function PlayingView({
             disabled={!!room.winner}
             onTileClick={onTileClick}
             theme={cardTheme}
+            pendingCells={party?.pendingCells}
+            votingCells={party?.votingCells}
+            lockedCells={party?.lockedCells}
           />
 
           {/* Reaction bar */}
@@ -126,7 +167,21 @@ export default function PlayingView({
         </Box>
 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          <Scoreboard players={players} nickname={nickname} />
+          {party && (
+            <CallsFeed
+              calls={party.calls}
+              nickname={nickname}
+              isHost={isHost}
+              now={party.now}
+              startedAtMs={party.startedAtMs}
+              onObject={party.onObject}
+              onVote={party.onVote}
+              onWithdraw={party.onWithdraw}
+              onRule={party.onRule}
+            />
+          )}
+
+          <Scoreboard players={players} nickname={nickname} records={party?.records} />
 
           <ChatPanel
             roomCode={room.code}

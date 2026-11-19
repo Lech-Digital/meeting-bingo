@@ -205,11 +205,10 @@ export function getWinConditionCells(marked: boolean[], condition: WinCondition)
 // Claim a nickname for a Google UID. Writes to two places:
 //   users/{nickname}  — for nick-uniqueness checks and lastSeen
 //   userNicks/{uid}   — for fast "what is my nick?" lookup by UID
+// The users/{nickname} rule reads userNicks/{uid}, so that mapping must be written first.
 export async function claimNick(nickname: string, uid: string): Promise<void> {
-  await Promise.all([
-    setDoc(doc(db, 'users', nickname), { nickname, uid, lastSeen: serverTimestamp() }, { merge: true }),
-    setDoc(doc(db, 'userNicks', uid), { nickname }),
-  ])
+  await setDoc(doc(db, 'userNicks', uid), { nickname })
+  await setDoc(doc(db, 'users', nickname), { nickname, uid, lastSeen: serverTimestamp() }, { merge: true })
 }
 
 // Returns the nickname claimed by this Google UID, or null if none yet.

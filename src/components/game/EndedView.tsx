@@ -58,10 +58,14 @@ function Receipts({ winner, calls, startedAtMs, winCondition }: {
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', minWidth: 40 }}>
               {call ? formatGameTime(call.calledAtMs, startedAtMs) : '—'}
             </Typography>
-            <Typography variant="body2" sx={{ fontWeight: 700, flex: 1 }}>{word}</Typography>
-            <Typography variant="caption" color="text.secondary" noWrap>
-              {call ? <>called by {call.calledBy}{call.disputedBy ? ' · survived an objection' : ''}{call.resolvedBy ? ' · host ruled' : ''}</> : ''}
-            </Typography>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="body2" sx={{ fontWeight: 700 }}>{word}</Typography>
+              {call && (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  called by {call.calledBy}{call.disputedBy ? ' · survived an objection' : ''}{call.resolvedBy ? ' · host ruled' : ''}
+                </Typography>
+              )}
+            </Box>
           </Box>
         ))}
       </Box>

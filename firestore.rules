@@ -11,9 +11,17 @@ service cloud.firestore {
       match /players/{nickname} {
         allow read: if true;
         allow create: if request.auth != null;
-        // Players may only update their own document
-        allow update: if request.auth != null
-          && get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname == nickname;
+        // Players may only update their own document; the host may clear everyone's card
+        // between rounds ("Play again")
+        allow update: if request.auth != null && (
+          get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname == nickname
+          || (get(/databases/$(database)/documents/rooms/$(roomCode)).data.createdBy
+                == get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['card', 'marked', 'hasWon'])
+              && request.resource.data.card.size() == 0
+              && request.resource.data.marked.size() == 0
+              && request.resource.data.hasWon == false)
+        );
       }
 
       match /messages/{msgId} {

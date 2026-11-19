@@ -134,7 +134,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
               WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent',
             }}
           >
-            Meeting Bingo
+            Called It!
           </Typography>
           {children}
         </Paper>

@@ -53,8 +53,8 @@ export default function GameHeader({ roomCode, nickname, copied, onCopyCode, onL
   async function handleShare() {
     const joinUrl = `${window.location.origin}?room=${roomCode}`
     const shareData = {
-      title: 'Meeting Bingo',
-      text: `Join my Meeting Bingo room! Use code ${roomCode} or tap the link:`,
+      title: 'Called It!',
+      text: `Join my bingo room on Called It! Use code ${roomCode} or tap the link:`,
       url: joinUrl,
     }
     if (navigator.share) {
@@ -89,7 +89,7 @@ export default function GameHeader({ roomCode, nickname, copied, onCopyCode, onL
       >
         <Toolbar sx={{ gap: 1 }}>
           <Typography variant="subtitle1" sx={{ fontWeight: 800, letterSpacing: '-0.02em', flex: 1 }}>
-            🎱 Meeting Bingo
+            🎱 Called It!
           </Typography>
 
           {/* Avatar + nickname */}

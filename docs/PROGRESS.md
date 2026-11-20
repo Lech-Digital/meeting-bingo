@@ -34,13 +34,16 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
    - Save → Publishing overview → Send changes for review.
    - Category: Game → Board; tags: Bingo, Party, Multiplayer, Casual, Board.
 2. **New AAB** so the phone launcher name changes from "Meeting Bingo" to "Called It!". Only needed for shell changes (name, icon, splash, billing).
-   - Needs the **upload keystore**. It wasn't found on this machine; look in the PWABuilder zip: `signing.keystore` plus `signing-key-info.txt`. Keep it outside the repo.
+   - Needs the **upload keystore** (found 2026-11-20, from the PWABuilder zip). On the Linux dev box: `~/keystores/meetingbingo-upload.keystore`
+     (alias `my-key-alias`; store and key password in `~/keystores/meetingbingo-upload.pass.txt`, PWABuilder's notes in
+     `meetingbingo-upload.info.txt`). `~/keystores` links to `~/dev/secrets/keystores` (mode 700). Upload key SHA-256
+     `F3:A3:D5:20:…:48:11:01`; the `assetlinks.json` fingerprint `CA:4F:B2:…` is Play's app signing key, so it stays as is.
    - Build with Bubblewrap using the existing package name, then upload the `.aab` in Play Console.
    - The asset links fingerprint in `public/.well-known/assetlinks.json` must stay valid.
 3. **After a PC reset:**
    - `npm ci`
    - `npx firebase-tools login` (needed for rules deploys)
-   - Restore the keystore if found.
+   - Restore the keystore from the backup of `~/dev/secrets` (see above).
 
 ## Known issues / tech debt
 - **Rooms are wide open:** any signed-in user can update any room doc (`firestore.rules`, `rooms/{roomCode}` update).

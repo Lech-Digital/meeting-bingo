@@ -10,7 +10,7 @@ import Tooltip from '@mui/material/Tooltip'
 import CircularProgress from '@mui/material/CircularProgress'
 import Divider from '@mui/material/Divider'
 import ShuffleIcon from '@mui/icons-material/Shuffle'
-import { auth, signInWithGoogle, claimNick, checkNickTaken, getNickForUser, getPlayerWins, getUserAchievements, getUserTotalWins } from '../firebase'
+import { auth, signInWithGoogle, signInAsGuest, claimNick, checkNickTaken, getNickForUser, getPlayerWins, getUserAchievements, getUserTotalWins } from '../firebase'
 import type { User } from '../firebase'
 import { NICK_SUGGESTIONS } from '../constants'
 import { ACHIEVEMENTS } from '../achievements'
@@ -75,6 +75,16 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
       // onAuthStateChanged will fire and advance the step
     } catch {
       setSignInError('Sign-in failed. Please try again.')
+    }
+  }
+
+  async function handleGuest() {
+    setSignInError('')
+    try {
+      await signInAsGuest()
+      // onAuthStateChanged will fire and move on to picking a nickname
+    } catch {
+      setSignInError('Could not start a guest session. Please try again.')
     }
   }
 
@@ -172,6 +182,18 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         >
           Sign in with Google
         </Button>
+        <Button
+          variant="text"
+          size="large"
+          fullWidth
+          onClick={handleGuest}
+          sx={{ mt: 1 }}
+        >
+          Play as guest
+        </Button>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+          No account needed. Guest progress stays on this device.
+        </Typography>
         {signInError && (
           <Typography variant="caption" color="error" sx={{ display: 'block', mt: 1.5 }}>
             {signInError}
@@ -231,10 +253,14 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   return (
     <Card>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
-        Hi, <strong>{user?.displayName?.split(' ')[0]}</strong>! Choose your nickname:
+        {user?.displayName
+          ? <>Hi, <strong>{user.displayName.split(' ')[0]}</strong>! Choose your nickname:</>
+          : 'Choose your nickname:'}
       </Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
-        This is permanent — it will be yours across all games.
+        {user?.isAnonymous
+          ? 'As a guest, your nickname and wins stay on this device only.'
+          : 'This is permanent — it will be yours across all games.'}
       </Typography>
 
       <Box component="form" onSubmit={handleClaimNick} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>

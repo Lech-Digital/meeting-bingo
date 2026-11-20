@@ -27,6 +27,7 @@ import {
   getAuth,
   signInWithPopup,
   signInWithRedirect,
+  signInAnonymously,
   getRedirectResult,
   GoogleAuthProvider,
   type User,
@@ -63,6 +64,11 @@ export async function signInWithGoogle(): Promise<void> {
       throw err
     }
   }
+}
+
+// Guest play: no account needed. The anonymous session persists on this device.
+export async function signInAsGuest(): Promise<void> {
+  await signInAnonymously(auth)
 }
 
 // Call once on app init to complete any pending redirect sign-in

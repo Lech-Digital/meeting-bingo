@@ -93,13 +93,20 @@ rooms/{code}
     nickname, emoji, sentAt
 
 users/{nickname}
-  nickname, uid, lastSeen, totalWins, achievements[], selectedTheme
+  nickname, uid, lastSeen, totalWins, lastWinRoom, achievements[], selectedTheme, blockedUsers[],
+  entitlements[] (server-only, Play products)
 
 userNicks/{uid}
   nickname
 
-wins/{id}
+wins/{roomCode}_{startedAtMs}
   nickname, roomCode, wonAt
+
+purchases/{sha256(token)}   (server-only)
+  productId, orderId, uids[], nicknames[]
+
+reports/{id}
+  reportedBy, roomCode, messageId, offenderNickname, text, reportedAt
 
 achievements/{nickname}/unlocked/{achievementId}  (optional subcollection approach)
 ```
@@ -118,7 +125,7 @@ achievements/{nickname}/unlocked/{achievementId}  (optional subcollection approa
 Use `checkWinCondition(marked, condition)` and `getWinConditionCells(marked, condition)` — NOT the legacy `checkWin()` / `getWinningCells()` (kept for backwards compat only).
 
 ## Card themes
-6 themes: Navy Night (free), Forest (free), Sunset (5 wins), Ocean (10 wins), Midnight Rose (25 wins), Arctic (50 wins). Unlocked by total win count. Selected theme stored in `users/{nickname}.selectedTheme` and applied in `BingoBoard`. Light mode always overrides tile text color for readability.
+6 themes: Navy Night (free), Forest (free), Sunset (5 wins), Ocean (10 wins), Midnight Rose (25 wins), Arctic (50 wins). Unlocked by total win count, or all at once in the Android app by the optional Play product `themes_all` (`src/purchases.ts`, `functions/`, `docs/play-products.md`). Selected theme stored in `users/{nickname}.selectedTheme` and applied in `BingoBoard`. Light mode always overrides tile text color for readability.
 
 ## Achievements (8 total)
 `first_win`, `quick_draw` (≤8 tiles), `veteran` (10 wins), `legend` (50 wins), `underdog` (win with fewer tiles than someone else), `called_winner` (win in called mode), `hat_trick` (3 wins in one day), `blackout` (win with blackout condition). Stored in `users/{nickname}.achievements[]`. Shown as toasts on unlock.
@@ -131,7 +138,8 @@ Use `checkWinCondition(marked, condition)` and `getWinConditionCells(marked, con
 
 ## Deploy workflow
 - Pushing `main` deploys **hosting only** (GitHub Action).
-- **Firestore rules are NOT deployed by CI.** After changing `firestore.rules`: `npx firebase-tools deploy --only firestore:rules --project meeting-bingo-a52cc`.
+- **Firestore rules and Cloud Functions are NOT deployed by CI.** Functions: `npx firebase-tools deploy --only functions --project meeting-bingo-a52cc` (setup in `docs/play-products.md`).
+- **Firestore rules:** After changing `firestore.rules`: `npx firebase-tools deploy --only firestore:rules --project meeting-bingo-a52cc`.
 - Manual full deploy: `npm run build && npx firebase-tools deploy`.
 - `dist/` is tracked; don't commit local build output.
 Firebase project: `meeting-bingo-a52cc`
@@ -142,17 +150,17 @@ Firebase project: `meeting-bingo-a52cc`
 - `handleRedirectResult()` is called on App mount to complete pending redirects
 - Privacy policy required by Play Store: `https://meeting-bingo-a52cc.web.app/privacy.html`
 
-## Monetization plan (not yet implemented)
+## Monetization plan
 - **Rule: the game is always free. No gameplay feature is ever behind a paywall.**
 - Money only from optional content: event/occasion packs (~€0.99), bundles, cosmetics
 - Never use trademarked event or franchise names in paid packs or store metadata ("Big Game", not "Super Bowl")
 - Cosmetics are paid: premium card themes (Sunset, Ocean, Midnight Rose, Arctic)
-- Current unlock path: win milestones (soft launch)
-- Future: Google Play Billing for instant unlock in Android app + Stripe for web
+- Unlock paths: win milestones (always), or Google Play Billing instant unlock in the Android app (`themes_all`)
+- Future: Stripe for web
 - "Host unlocks = everyone in room sees it" model for win animations (future)
 
 ## Known Firebase rules
-Player docs are writable only by their owner (plus the host clearing cards between rounds); `calls/` is locked down. Still open: any signed-in user can update any room doc, and anyone can create `wins` docs (leaderboard spoofing). See `docs/PROGRESS.md`.
+Rooms: only the host edits words/settings and starts or resets a round; a player may only end a running round with themselves as the winner. Player docs: owner only (card dealt once per round from the room's words), plus the host clearing cards. Wins: one per round (`{roomCode}_{startedAtMs}`), written by the winner in the same batch as their `hasWon` and `totalWins + 1`. `userNicks` + `users` are claimed in one batch. `users.entitlements` and `purchases/` are server-only. Remaining limits: see `docs/PROGRESS.md`.
 
 ## Testing rules and multiplayer locally
-Rules tests and multi-player browser runs use the Firestore + Auth emulators (`firebase-tools@13`; v14+ needs Java 21). For browser runs, temporarily connect the app to the emulators and expose `signInAnonymously` on `window`; never commit that hook.
+Rules tests and multi-player browser runs use the Firestore + Auth emulators (`firebase-tools@13`; v14+ needs Java 21). `npm run test:rules` and `npm run test:functions` start the emulator themselves (Firestore on port 8180, Auth 9199: 8080 is taken on the dev box). For browser runs, temporarily connect the app to the emulators and expose `signInAnonymously` on `window`; never commit that hook.

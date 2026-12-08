@@ -1,6 +1,6 @@
 # Progress and open work
 
-Last updated: 2026-11-19
+Last updated: 2026-12-08
 
 ## Direction
 Pivot from "bingo for work meetings" to **party bingo for any occasion with friends**: movie nights, matches, TV shows, parties, and meetings too. The goal is to become popular.
@@ -8,6 +8,24 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
 - **Always free:** no gameplay feature is ever paywalled.
 - **Money:** only from optional content (event packs around €0.99, bundles, cosmetics).
 - **New name:** **Called It! Party Bingo**.
+
+## Done (2026-12-08, branch `feat/rules-and-theme-billing`, not deployed)
+- **Firestore rules locked down** (`firestore.rules`, 48 emulator tests in `tests/`, `npm run test:rules`):
+  - Rooms: only the host edits words and settings, starts and resets a round; a player can only end
+    a running round with themselves as the winner; nobody can set someone else as winner.
+  - Players: join as yourself with an empty card; one card per round, dealt from the room's words;
+    `hasWon` only for the room's winner; leave yourself or be removed by the host.
+  - Wins: one doc per round (`{roomCode}_{startedAtMs}`), only by the winner, in the batch that sets
+    their `hasWon`; `totalWins` only goes up by one in that batch.
+  - Nicknames: `userNicks` and `users` are written in one batch, and the nickname must end up owned by
+    the caller's uid (before, anyone could point their uid at another nickname and act as them).
+  - Chat, reactions: room players only, as themselves, with size limits. Reports now work (they were
+    denied by the old rules).
+- **Premium themes on Google Play** (optional instant unlock, product `themes_all`, EUR 1.99): Digital
+  Goods API in the Android app, server verification and acknowledgement in the Cloud Function
+  `verifyPlayPurchase` (`functions/`, `npm run test:functions`). Product and owner setup:
+  `docs/play-products.md`. Android 1.2.0 (4) prepared in `android/` with the `playBilling` feature
+  (not built or uploaded).
 
 ## Done (2026-11-19)
 - **Party marking** (commit `7d2b9c9`), the fix for "how do I know they really won?":
@@ -51,10 +69,13 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
    - Restore the keystore from the backup of `~/dev/secrets` (see above).
 
 ## Known issues / tech debt
-- **Rooms are wide open:** any signed-in user can update any room doc (`firestore.rules`, `rooms/{roomCode}` update).
-- **Leaderboards can be spoofed:** anyone signed in can create `wins` docs.
-- **Billing placeholder:** `src/purchases.ts` has a hardcoded `'0'` USD PaymentRequest total. Check it before selling anything.
-- **TypeScript error:** `src/pages/LoginPage.tsx` has an unused `totalWins` state. `tsc` reports it, but `vite build` doesn't fail on it.
+- **Wins can still be farmed by colluding accounts:** the rules prove that a win doc belongs to the
+  room's winner and is counted once per round, but they can't check that the round was real (a
+  host with a second account, or honour mode self-marks). A fully trustworthy leaderboard needs a
+  Cloud Function that ends rounds and writes wins (clients would lose write access to `wins`,
+  `totalWins` and the room's `winner`).
+- **Profiles are public:** `users/{nickname}` (uid, blocked users) is readable by anyone.
+- **Refunds don't revoke the theme entitlement** on the server (see `docs/play-products.md`).
 - **Default content is still corporate:** the default word list (`DEFAULT_WORDS`) and the first category are workspace buzzwords.
 - **Franchise names in free packs:** Star Wars, GoT, etc. are tolerable as free fan lists but must never be sold or used in store metadata.
 
@@ -67,7 +88,6 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
 - **"Marek needs: SOMEONE CRIES" banner:** a public one-away alert (`getOneAwayCells` exists).
 - **Occasion picker for hosts:** Movie night, Match day, TV, Party, Meetings, Custom, setting the pack, theme and defaults.
 - **Event-style hero packs,** with no trademarks: generic Movie Night, Match Day, Reality TV, Christmas Movies.
-- **Tighten room and wins rules.**
 
 ### By month 2
 - **Shareable recap image** with awards (Most Objected, Robbed, Cursed Card, Prophet).

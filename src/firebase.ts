@@ -515,6 +515,19 @@ export async function getEntitlements(nickname: string): Promise<string[]> {
   return (snap.data().entitlements as string[]) ?? []
 }
 
+/**
+ * Server-side check of a Google Play purchase (Cloud Function verifyPlayPurchase): verifies the
+ * token with the Play Developer API, acknowledges it and adds the product to users/{nick}.entitlements.
+ * Loaded lazily: only the Android app ever calls it.
+ */
+export async function verifyPlayPurchase(productId: string, purchaseToken: string): Promise<string[]> {
+  const { getFunctions, httpsCallable } = await import('firebase/functions')
+  const call = httpsCallable<{ productId: string; purchaseToken: string }, { entitlements: string[] }>(
+    getFunctions(app), 'verifyPlayPurchase')
+  const res = await call({ productId, purchaseToken })
+  return res.data.entitlements
+}
+
 export async function reportMessage(
   reportedBy: string,
   roomCode: string,

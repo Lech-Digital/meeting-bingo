@@ -26,8 +26,8 @@ import { auth, claimNick, checkNickTaken, getUserTotalWins, getUserAchievements,
 import type { User } from '../firebase'
 import { CARD_THEMES } from '../themes'
 import { ACHIEVEMENTS } from '../achievements'
-import { isBillingSupported, purchaseTheme, getOwnedSkus } from '../purchases'
-import type { ThemeSku } from '../purchases'
+import { isBillingSupported, getThemesProduct, buyThemes, syncPurchases, THEMES_ALL_SKU } from '../purchases'
+import type { StoreProduct } from '../purchases'
 
 const PRIVACY_POLICY_URL = 'https://meeting-bingo-a52cc.web.app/privacy.html'
 const FEEDBACK_URL = 'https://github.com/adziusmaster/meeting-bingo/issues'
@@ -81,48 +81,62 @@ export default function SettingsPage({
   const [totalWins, setTotalWins]           = useState(0)
   const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>([])
   const [selectedThemeId, setSelectedThemeId] = useState<string>('navy_night')
-  const [purchasedThemes, setPurchasedThemes] = useState<string[]>([])
+  const [entitlements, setEntitlements] = useState<string[]>([])
+  const [ownsThemesOnPlay, setOwnsThemesOnPlay] = useState(false)
   const [billingSupported, setBillingSupported] = useState(false)
-  const [purchasing, setPurchasing] = useState<string | null>(null)
+  const [themesProduct, setThemesProduct] = useState<StoreProduct | null>(null)
+  const [purchasing, setPurchasing] = useState(false)
+  const [purchaseMessage, setPurchaseMessage] = useState('')
 
   useEffect(() => {
+    let cancelled = false
     Promise.all([
       getUserTotalWins(nickname),
       getUserAchievements(nickname),
       getUserSelectedTheme(nickname),
-      getEntitlements(nickname).then(e => e.includes('themes_all') ? CARD_THEMES.map(t => t.id) : []),
+      getEntitlements(nickname),
       isBillingSupported(),
-    ]).then(([wins, achievements, themeId, purchased, billing]) => {
+    ]).then(async ([wins, achievements, themeId, ents, billing]) => {
+      if (cancelled) return
       setTotalWins(wins)
       setUnlockedAchievements(achievements)
       setSelectedThemeId(themeId)
-      setPurchasedThemes(purchased)
+      setEntitlements(ents)
       setBillingSupported(billing)
+      if (!billing) return
+      const [product, owned] = await Promise.all([getThemesProduct(), syncPurchases(ents)])
+      if (cancelled) return
+      setThemesProduct(product)
+      setOwnsThemesOnPlay(owned)
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [nickname])
 
+  const themesBought = entitlements.includes(THEMES_ALL_SKU) || ownsThemesOnPlay
+  const isThemeUnlocked = (t: (typeof CARD_THEMES)[number]) =>
+    !t.isPremium || totalWins >= t.requiredWins || themesBought
+  const anyThemeLocked = CARD_THEMES.some(t => !isThemeUnlocked(t))
+
   async function handleRestorePurchases() {
-    const ownedSkus = await getOwnedSkus()
-    for (const sku of ownedSkus) {
-      const theme = CARD_THEMES.find(t => t.skuId === sku)
-      if (theme && !purchasedThemes.includes(theme.id)) {
-        setPurchasedThemes(prev => [...prev, theme.id])
-      }
-    }
+    setPurchaseMessage('')
+    const owned = await syncPurchases(entitlements)
+    setOwnsThemesOnPlay(owned)
+    setPurchaseMessage(owned ? 'Premium themes restored.' : 'No purchases found for this Google Play account.')
   }
 
-  async function handleBuyTheme(skuId: ThemeSku, themeId: string) {
-    if (purchasing) return
-    setPurchasing(themeId)
+  async function handleBuyThemes() {
+    if (purchasing || !themesProduct) return
+    setPurchasing(true)
+    setPurchaseMessage('')
     try {
-      await purchaseTheme(skuId)
-      setPurchasedThemes(prev => [...prev, themeId])
-      // Auto-select newly purchased theme
-      await handleSelectTheme(themeId)
-    } catch (e) {
-      // User cancelled or error — silently ignore
+      if (await buyThemes(themesProduct)) {
+        setOwnsThemesOnPlay(true)
+        setPurchaseMessage('Thanks! All premium themes are unlocked.')
+      }
+    } catch {
+      setPurchaseMessage('The purchase did not go through. You have not been charged.')
     } finally {
-      setPurchasing(null)
+      setPurchasing(false)
     }
   }
 
@@ -286,24 +300,20 @@ export default function SettingsPage({
           </Box>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }}>
             {CARD_THEMES.map(t => {
-              const grandfathered = totalWins >= t.requiredWins  // legacy win-unlock still works
-              const purchased = purchasedThemes.includes(t.id)
-              const unlocked = !t.isPremium || grandfathered || purchased
+              const unlocked = isThemeUnlocked(t)
               const selected = selectedThemeId === t.id
-              const isPurchasing = purchasing === t.id
 
               return (
                 <Tooltip
                   key={t.id}
                   title={
                     unlocked ? t.name
-                    : billingSupported ? `Buy to unlock`
-                    : `Available on Android`
+                    : `Unlocks at ${t.requiredWins} wins`
                   }
                   placement="top"
                 >
                   <Box
-                    onClick={() => unlocked && !isPurchasing && handleSelectTheme(t.id)}
+                    onClick={() => unlocked && handleSelectTheme(t.id)}
                     sx={{
                       borderRadius: 2,
                       border: '2px solid',
@@ -337,21 +347,10 @@ export default function SettingsPage({
                     {t.isPremium && unlocked && (
                       <Typography variant="caption" sx={{ fontSize: '0.6rem', color: t.accentColor }}>✓ owned</Typography>
                     )}
-                    {t.isPremium && !unlocked && billingSupported && (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        disabled={isPurchasing}
-                        onClick={e => { e.stopPropagation(); handleBuyTheme(t.skuId as ThemeSku, t.id) }}
-                        sx={{ fontSize: '0.6rem', py: 0.25, px: 0.75, mt: 0.25, minWidth: 'auto' }}
-                      >
-                        {isPurchasing ? '...' : 'Buy'}
-                      </Button>
-                    )}
-                    {t.isPremium && !unlocked && !billingSupported && (
+                    {t.isPremium && !unlocked && (
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
                         <LockIcon sx={{ fontSize: '0.65rem', color: 'text.disabled' }} />
-                        <Typography variant="caption" sx={{ fontSize: '0.6rem', color: 'text.disabled' }}>Android</Typography>
+                        <Typography variant="caption" sx={{ fontSize: '0.6rem', color: 'text.disabled' }}>{t.requiredWins} wins</Typography>
                       </Box>
                     )}
                   </Box>
@@ -359,6 +358,27 @@ export default function SettingsPage({
               )
             })}
           </Box>
+          {/* Optional instant unlock: only in the Android app with Play Billing (hidden in the browser) */}
+          {billingSupported && themesProduct && anyThemeLocked && (
+            <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
+              <Button
+                variant="contained"
+                size="small"
+                disabled={purchasing}
+                onClick={handleBuyThemes}
+              >
+                {purchasing ? 'Opening Google Play…' : `Unlock all premium themes · ${themesProduct.price}`}
+              </Button>
+              <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+                Optional. Every theme also unlocks for free as you win games.
+              </Typography>
+            </Box>
+          )}
+          {purchaseMessage && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, textAlign: 'center' }}>
+              {purchaseMessage}
+            </Typography>
+          )}
         </Paper>
 
         {/* Achievements */}

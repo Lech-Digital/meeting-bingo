@@ -7,7 +7,8 @@ import LoginPage from './pages/LoginPage'
 import LobbyPage from './pages/LobbyPage'
 import GamePage from './pages/GamePage'
 import SettingsPage from './pages/SettingsPage'
-import { db, auth, handleRedirectResult } from './firebase'
+import { db, auth, handleRedirectResult, getEntitlements } from './firebase'
+import { isBillingSupported, syncPurchases } from './purchases'
 import { createAppTheme } from './theme'
 import { isSoundEnabled, setSoundEnabled } from './sounds'
 import { doc, getDoc } from 'firebase/firestore'
@@ -53,6 +54,17 @@ export default function App() {
       setResuming(false)
     }
   }, [])
+
+  // Android app: restore Play purchases on startup (reinstall, new device) and make sure the
+  // server has verified and acknowledged them. No-op in the browser.
+  useEffect(() => {
+    if (!nickname) return
+    isBillingSupported()
+      .then(async supported => {
+        if (supported) await syncPurchases(await getEntitlements(nickname))
+      })
+      .catch(() => {})
+  }, [nickname])
 
   function handleLogin(nick: string) {
     setNickname(nick)

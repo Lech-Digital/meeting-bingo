@@ -1,0 +1,29 @@
+# Deploys the purchase server (server/) to lechdigital-prod: every test first (CI), then lechdigital-infra's deploy-app
+# workflow builds the image on GitHub, streams it to the server and waits until https://api.bingo.lechdigital.nl/health
+# reports this commit. By hand ("Run workflow") until the first deploy is done (docs/play-products.md), then add:
+#   push:
+#     branches: [main]
+#     paths: [server/**]
+name: Server deploy (production)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/server-ci.yml
+
+  deploy:
+    needs: test
+    uses: Lech-Digital/lechdigital-infra/.github/workflows/deploy-app.yml@main
+    with:
+      app: bingo
+      image: bingo-api
+      health-url: https://api.bingo.lechdigital.nl/health
+      context: server
+      dockerfile: server/Dockerfile
+      compose: server/deploy/docker-compose.prod.yml
+    secrets: inherit

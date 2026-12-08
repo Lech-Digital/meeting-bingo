@@ -1,0 +1,35 @@
+# Bingo backend (Called It! Party Bingo purchase checks), production stack on lechdigital-prod, behind the edge Caddy
+# of Lech-Digital/lechdigital-infra (edge/sites/bingo.caddy proxies api.bingo.lechdigital.nl to the container
+# `bingo-api`). Names are product-prefixed: Compose publishes service names as DNS aliases on the shared network.
+# No database: the entitlements live in the game's Firestore.
+name: bingo
+
+services:
+  bingo-api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    image: bingo-api:${IMAGE_TAG:-latest}
+    container_name: bingo-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Google Play purchase checks: a service account with Play Console access to Called It!'s orders, on one line.
+      # Empty: no purchase is accepted and /health answers 503.
+      GooglePlay__CredentialsJson: ${GOOGLE_PLAY_CREDENTIALS_JSON:-}
+      # Firestore writes (users/{nickname}.entitlements, purchases/): a service account of meeting-bingo-a52cc with the
+      # Cloud Datastore User role, on one line. Empty: /health answers 503.
+      Firebase__CredentialsJson: ${FIREBASE_CREDENTIALS_JSON:-}
+      # Only the edge Caddy's network may set X-Forwarded-For (docker network inspect lechdigital_edge).
+      ForwardedHeaders__KnownNetworks__0: ${EDGE_SUBNET:-172.20.0.0/16}
+    networks:
+      - lechdigital_edge
+    expose:
+      - "8080"
+    mem_limit: 192m
+
+networks:
+  lechdigital_edge:
+    external: true

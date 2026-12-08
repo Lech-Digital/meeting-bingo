@@ -61,7 +61,7 @@ export default function App() {
     if (!nickname) return
     isBillingSupported()
       .then(async supported => {
-        if (supported) await syncPurchases(await getEntitlements(nickname))
+        if (supported) await syncPurchases(nickname, await getEntitlements(nickname))
       })
       .catch(() => {})
   }, [nickname])

@@ -2,9 +2,13 @@
 // with the Bubblewrap "playBilling" feature, Chrome 101+). In a normal browser every function here
 // degrades to "not supported" and the win-count unlock path is the only one.
 // https://developer.chrome.com/docs/android/trusted-web-activity/receive-payments-play-billing
-import { verifyPlayPurchase } from './firebase'
+import { auth } from './firebase'
 
 const PLAY_BILLING = 'https://play.google.com/billing'
+
+/** The purchase server (server/ in this repo): verifies, acknowledges and records Play purchases. */
+const PURCHASE_API = (import.meta.env.VITE_PURCHASE_API_URL as string | undefined)?.replace(/\/$/, '')
+  ?? 'https://api.bingo.lechdigital.nl'
 
 /** One-time, non-consumable product that unlocks every premium card theme (docs/play-products.md). */
 export const THEMES_ALL_SKU = 'themes_all'
@@ -81,11 +85,23 @@ export async function listOwnedPurchases(): Promise<PurchaseDetails[]> {
   }
 }
 
-/** Asks the server to verify, acknowledge and record a purchase. Returns false if that failed. */
-async function recordOnServer(purchaseToken: string): Promise<boolean> {
+/**
+ * Asks the purchase server to verify the purchase with Google Play, acknowledge it and add the product to
+ * users/{nickname}.entitlements. Returns false if that failed (it is retried on the next start).
+ */
+async function recordOnServer(nickname: string, purchaseToken: string): Promise<boolean> {
   try {
-    await verifyPlayPurchase(THEMES_ALL_SKU, purchaseToken)
-    return true
+    const user = auth.currentUser
+    if (!user) return false
+    const res = await fetch(`${PURCHASE_API}/purchases/verify`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await user.getIdToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ productId: THEMES_ALL_SKU, purchaseToken, nickname }),
+    })
+    return res.ok
   } catch {
     return false
   }
@@ -96,7 +112,7 @@ async function recordOnServer(purchaseToken: string): Promise<boolean> {
  * (even if the server could not record it yet: that is retried by syncPurchases on next start).
  * Resolves false when the user cancelled. Throws on other errors.
  */
-export async function buyThemes(product: StoreProduct): Promise<boolean> {
+export async function buyThemes(nickname: string, product: StoreProduct): Promise<boolean> {
   const request = new PaymentRequest(
     [{ supportedMethods: PLAY_BILLING, data: { sku: THEMES_ALL_SKU } }],
     // Required by the Payment Request API; Play ignores it and charges the Play Console price
@@ -115,7 +131,7 @@ export async function buyThemes(product: StoreProduct): Promise<boolean> {
     throw new Error('Play returned no purchase token')
   }
   // Verify and acknowledge on the server before closing the sheet, as Play recommends
-  await recordOnServer(purchaseToken)
+  await recordOnServer(nickname, purchaseToken)
   await response.complete('success')
   return true
 }
@@ -124,12 +140,12 @@ export async function buyThemes(product: StoreProduct): Promise<boolean> {
  * Restores purchases: returns true if this Play account owns the themes product, and makes sure
  * the server has verified and recorded it on the user's profile.
  */
-export async function syncPurchases(serverEntitlements: string[]): Promise<boolean> {
+export async function syncPurchases(nickname: string, serverEntitlements: string[]): Promise<boolean> {
   const owned = (await listOwnedPurchases()).filter(p => p.itemId === THEMES_ALL_SKU)
   if (owned.length === 0) return false
   if (!serverEntitlements.includes(THEMES_ALL_SKU)) {
     for (const p of owned) {
-      if (await recordOnServer(p.purchaseToken)) break
+      if (await recordOnServer(nickname, p.purchaseToken)) break
     }
   }
   return true

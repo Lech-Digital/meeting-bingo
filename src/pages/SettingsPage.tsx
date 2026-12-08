@@ -104,7 +104,7 @@ export default function SettingsPage({
       setEntitlements(ents)
       setBillingSupported(billing)
       if (!billing) return
-      const [product, owned] = await Promise.all([getThemesProduct(), syncPurchases(ents)])
+      const [product, owned] = await Promise.all([getThemesProduct(), syncPurchases(nickname, ents)])
       if (cancelled) return
       setThemesProduct(product)
       setOwnsThemesOnPlay(owned)
@@ -119,7 +119,7 @@ export default function SettingsPage({
 
   async function handleRestorePurchases() {
     setPurchaseMessage('')
-    const owned = await syncPurchases(entitlements)
+    const owned = await syncPurchases(nickname, entitlements)
     setOwnsThemesOnPlay(owned)
     setPurchaseMessage(owned ? 'Premium themes restored.' : 'No purchases found for this Google Play account.')
   }
@@ -129,7 +129,7 @@ export default function SettingsPage({
     setPurchasing(true)
     setPurchaseMessage('')
     try {
-      if (await buyThemes(themesProduct)) {
+      if (await buyThemes(nickname, themesProduct)) {
         setOwnsThemesOnPlay(true)
         setPurchaseMessage('Thanks! All premium themes are unlocked.')
       }

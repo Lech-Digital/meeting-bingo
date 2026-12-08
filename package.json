@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:rules": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-bingo-rules \"node --test tests/firestore.rules.test.mjs\""
+    "test:rules": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-bingo-rules \"node --test tests/firestore.rules.test.mjs\"",
+    "test:functions": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-bingo-functions \"node --test functions/test/purchases.test.js\""
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

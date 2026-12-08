@@ -33,13 +33,18 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
    - Upload the icon, the feature graphic and the 6 screenshots, replacing the old ones.
    - Save → Publishing overview → Send changes for review.
    - Category: Game → Board; tags: Bingo, Party, Multiplayer, Casual, Board.
-2. **New AAB** so the phone launcher name changes from "Meeting Bingo" to "Called It!". Only needed for shell changes (name, icon, splash, billing).
-   - Needs the **upload keystore** (found 2026-11-20, from the PWABuilder zip). On the Linux dev box: `~/keystores/meetingbingo-upload.keystore`
+2. **AAB 1.1.0 (3) sent for review on 2026-12-08** (production, full rollout). Fixes the Play policy issue
+   "App must target Android 16 (API level 36)" and renames the launcher to "Called It!". Not tested on a phone yet.
+   - The TWA project now lives in `android/` (Bubblewrap 1.28.1, `android/twa-manifest.json`; target and compile
+     SDK 36, min 24). Next AAB: raise `appVersionCode`/`appVersionName` in `twa-manifest.json`, run
+     `npx @bubblewrap/cli@1.28.1 update --skipVersionUpgrade` in `android/`, then build and sign:
+     `ANDROID_HOME=~/android-sdk ./gradlew bundleRelease`, copy `app/build/outputs/bundle/release/app-release.aab`
+     and sign it with `jarsigner` (keystore below). `bubblewrap build` rejects the SDK folder layout on this box.
+   - Upload: `~/dev/tools/bin/play-upload com.adziusmaster.meetingbingo <file.aab> production completed`.
+   - **Upload keystore:** `~/keystores/meetingbingo-upload.keystore`
      (alias `my-key-alias`; store and key password in `~/keystores/meetingbingo-upload.pass.txt`, PWABuilder's notes in
      `meetingbingo-upload.info.txt`). `~/keystores` links to `~/dev/secrets/keystores` (mode 700). Upload key SHA-256
      `F3:A3:D5:20:…:48:11:01`; the `assetlinks.json` fingerprint `CA:4F:B2:…` is Play's app signing key, so it stays as is.
-   - Build with Bubblewrap using the existing package name, then upload the `.aab` in Play Console.
-   - The asset links fingerprint in `public/.well-known/assetlinks.json` must stay valid.
 3. **After a PC reset:**
    - `npm ci`
    - `npx firebase-tools login` (needed for rules deploys)

@@ -2,53 +2,175 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ── Helpers ────────────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+    // The nickname this account has claimed (userNicks/{uid}); fails (denies) if none
+    function myNick() {
+      return get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname;
+    }
+    function roomData(code) {
+      return get(/databases/$(database)/documents/rooms/$(code)).data;
+    }
+    function playerPath(code, nick) {
+      return /databases/$(database)/documents/rooms/$(code)/players/$(nick);
+    }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    // A player's hasWon flips false → true in this same write or batch. hasWon can only become
+    // true when the room's winner is that player (see players/ below), so this proves a real,
+    // not yet counted win for one round.
+    function winFlippedInThisWrite(code, nick) {
+      return code is string
+        && get(playerPath(code, nick)).data.hasWon == false
+        && getAfter(playerPath(code, nick)).data.hasWon == true;
+    }
+
     // ── Rooms ──────────────────────────────────────────────────
     match /rooms/{roomCode} {
+      function isHost() {
+        return resource.data.createdBy == myNick();
+      }
+      function isPlayer(nick) {
+        return exists(playerPath(roomCode, nick));
+      }
+      function validWords(d) {
+        return d.words is list && d.words.size() <= 1000;
+      }
+
+      // Host: word list, settings, start, and "Play again". The host can never set a winner.
+      function validHostUpdate() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let changed = changedKeys();
+        return isHost()
+          && changed.hasOnly(['words', 'wordsLocked', 'status', 'startedAt', 'winner',
+                              'calledWords', 'winCondition', 'markingMode'])
+          && validWords(after)
+          // The word list is fixed while a round is running (cards are dealt from it)
+          && (!('words' in changed) || before.status != 'playing')
+          && (!('winner' in changed) || after.winner == null)
+          && (!('startedAt' in changed) || after.status == 'playing')
+          && (!('status' in changed)
+              // Start a round: a fresh startedAt identifies the round (see wins/)
+              || (before.status == 'waiting' && after.status == 'playing'
+                  && after.startedAt == request.time && after.get('winner', null) == null)
+              // Play again: back to the waiting room, winner cleared
+              || (before.status in ['playing', 'ended'] && after.status == 'waiting'
+                  && after.winner == null));
+      }
+
+      // Any player who has a card: ends the running round with themselves as the winner.
+      // First claim wins (the client does this in a transaction).
+      function validWinClaim() {
+        return resource.data.status == 'playing'
+          && resource.data.get('winner', null) == null
+          && changedKeys().hasOnly(['status', 'winner'])
+          && request.resource.data.status == 'ended'
+          && request.resource.data.winner == myNick()
+          && get(playerPath(roomCode, myNick())).data.card.size() == 25;
+      }
+
       allow read: if true;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null;
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['code', 'words', 'status', 'createdBy', 'winner',
+             'wordsLocked', 'gameMode', 'winCondition', 'markingMode', 'createdAt'])
+        && request.resource.data.code == roomCode
+        && request.resource.data.createdBy == myNick()
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.winner == null
+        && request.resource.data.createdAt == request.time
+        && validWords(request.resource.data);
+
+      allow update: if signedIn() && (validHostUpdate() || validWinClaim());
 
       match /players/{nickname} {
+        function room() {
+          return roomData(roomCode);
+        }
+        // A card dealt from the room's word list: 24 words plus FREE in the middle
+        function validCard(card) {
+          return card is list
+            && card.size() == 25
+            && card[12] == 'FREE'
+            && card.hasOnly(room().words.concat(['FREE']));
+        }
+        function validSelfUpdate() {
+          let changed = changedKeys();
+          let after = request.resource.data;
+          return myNick() == nickname
+            && changed.hasOnly(['card', 'marked', 'hasWon'])
+            // A card is dealt once per round, only while the round runs
+            && (!('card' in changed)
+                || (resource.data.card.size() == 0 && room().status == 'playing' && validCard(after.card)))
+            && (!('marked' in changed) || (after.marked is list && after.marked.size() == 25))
+            // hasWon only goes true, and only for the room's winner; the host resets it
+            && (!('hasWon' in changed) || (after.hasWon == true && room().winner == nickname));
+        }
+        // The host clears everyone's card between rounds ("Play again")
+        function validHostClear() {
+          return room().createdBy == myNick()
+            && changedKeys().hasOnly(['card', 'marked', 'hasWon'])
+            && request.resource.data.card.size() == 0
+            && request.resource.data.marked.size() == 0
+            && request.resource.data.hasWon == false;
+        }
+
         allow read: if true;
-        allow create: if request.auth != null;
-        // Players may only update their own document; the host may clear everyone's card
-        // between rounds ("Play again")
-        allow update: if request.auth != null && (
-          get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname == nickname
-          || (get(/databases/$(database)/documents/rooms/$(roomCode)).data.createdBy
-                == get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['card', 'marked', 'hasWon'])
-              && request.resource.data.card.size() == 0
-              && request.resource.data.marked.size() == 0
-              && request.resource.data.hasWon == false)
-        );
+
+        // Join as yourself, with an empty card
+        allow create: if signedIn()
+          && myNick() == nickname
+          && exists(/databases/$(database)/documents/rooms/$(roomCode))
+          && request.resource.data.keys().hasOnly(['nickname', 'card', 'marked', 'hasWon', 'joinedAt'])
+          && request.resource.data.nickname == nickname
+          && request.resource.data.card.size() == 0
+          && request.resource.data.marked.size() == 0
+          && request.resource.data.hasWon == false
+          && request.resource.data.joinedAt == request.time;
+
+        allow update: if signedIn() && (validSelfUpdate() || validHostClear());
+
+        // Leave the room yourself, or the host removes someone
+        allow delete: if signedIn() && (myNick() == nickname || room().createdBy == myNick());
       }
 
       match /messages/{msgId} {
         allow read: if true;
-        allow create: if request.auth != null;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['nickname', 'text', 'sentAt'])
+          && request.resource.data.nickname == myNick()
+          && isPlayer(myNick())
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.sentAt == request.time;
       }
 
       match /reactions/{reactionId} {
         allow read: if true;
-        allow create: if request.auth != null;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['nickname', 'emoji', 'sentAt'])
+          && request.resource.data.nickname == myNick()
+          && isPlayer(myNick())
+          && request.resource.data.emoji is string
+          && request.resource.data.emoji.size() > 0
+          && request.resource.data.emoji.size() <= 16
+          && request.resource.data.sentAt == request.time;
       }
 
       // ── Party mode calls ─────────────────────────────────────
       // One doc per word (deterministic ID). A call marks the word on every card that has it.
       // Others can object within 20s, then the room votes; the host can rule at any time.
       match /calls/{callId} {
-        function myNick() {
-          return get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname;
-        }
         function room() {
-          return get(/databases/$(database)/documents/rooms/$(roomCode)).data;
-        }
-        function isPlayer(nick) {
-          return exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(nick));
+          return roomData(roomCode);
         }
         function changed() {
-          return request.resource.data.diff(resource.data).affectedKeys();
+          return changedKeys();
         }
         // A fresh call by me, for a word on my own card, while the round is running
         function validNewCall() {
@@ -59,16 +181,16 @@ service cloud.firestore {
             && d.votes.size() == 0
             && d.word is string
             && room().status == 'playing'
-            && d.word in get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(myNick())).data.card;
+            && d.word in get(playerPath(roomCode, myNick())).data.card;
         }
 
         allow read: if true;
 
-        allow create: if request.auth != null
+        allow create: if signedIn()
           && validNewCall()
           && request.resource.data.rejectedBy.size() == 0;
 
-        allow update: if request.auth != null && room().status == 'playing' && (
+        allow update: if signedIn() && room().status == 'playing' && (
           // Objection: someone other than the caller, within the objection window
           (resource.data.status == 'open'
             && request.time < resource.data.calledAt + duration.value(20, 's')
@@ -102,7 +224,7 @@ service cloud.firestore {
         );
 
         // The caller takes back their own open call; the host clears calls between rounds
-        allow delete: if request.auth != null && (
+        allow delete: if signedIn() && (
           (resource.data.calledBy == myNick() && resource.data.status == 'open'
             && request.time < resource.data.calledAt + duration.value(20, 's'))
           || room().createdBy == myNick()
@@ -111,22 +233,92 @@ service cloud.firestore {
     }
 
     // ── Users ──────────────────────────────────────────────────
+    // Owned by the account in `uid`. Legacy docs from before sign-in have no uid and can be
+    // claimed once. `entitlements` (store purchases) is written only by the server (Admin SDK).
     match /users/{nickname} {
+      function clientKeys() {
+        return ['nickname', 'uid', 'lastSeen', 'totalWins', 'lastWinRoom', 'achievements',
+                'selectedTheme', 'blockedUsers'];
+      }
+      function validFields(d) {
+        return d.nickname == nickname
+          && d.uid == request.auth.uid
+          && (!('achievements' in d) || (d.achievements is list && d.achievements.size() <= 50))
+          && (!('blockedUsers' in d) || (d.blockedUsers is list && d.blockedUsers.size() <= 500))
+          && (!('selectedTheme' in d) || d.selectedTheme is string);
+      }
+      // totalWins goes up by exactly one, in the same batch that records the win on the
+      // player doc of the room named in lastWinRoom
+      function validTotalWins(before) {
+        let after = request.resource.data.get('totalWins', 0);
+        return after == before
+          || (after == before + 1 && winFlippedInThisWrite(request.resource.data.lastWinRoom, nickname));
+      }
+      function ownsMapping() {
+        return getAfter(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname
+          == nickname;
+      }
+
       allow read: if true;
-      allow write: if request.auth != null
-        && get(/databases/$(database)/documents/userNicks/$(request.auth.uid)).data.nickname == nickname;
+
+      allow create: if signedIn()
+        && ownsMapping()
+        && request.resource.data.keys().hasOnly(clientKeys())
+        && validFields(request.resource.data)
+        && validTotalWins(0);
+
+      allow update: if signedIn()
+        && ownsMapping()
+        && resource.data.get('uid', request.auth.uid) == request.auth.uid
+        && changedKeys().hasOnly(clientKeys())
+        && validFields(request.resource.data)
+        && validTotalWins(resource.data.get('totalWins', 0));
     }
 
     // ── Nick → UID mapping ─────────────────────────────────────
+    // Written in the same batch as users/{nickname}; the nickname must end up owned by this
+    // account, so nobody can point their uid at someone else's nickname.
     match /userNicks/{uid} {
       allow read: if true;
-      allow write: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nickname'])
+        && request.resource.data.nickname is string
+        && request.resource.data.nickname.size() >= 2
+        && request.resource.data.nickname.size() <= 40
+        && getAfter(/databases/$(database)/documents/users/$(request.resource.data.nickname)).data.uid
+             == request.auth.uid;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // ── Wins (leaderboard) ─────────────────────────────────────
+    // One doc per round: ID = {roomCode}_{room.startedAt in ms}. Only the room's winner can
+    // write it, in the batch that sets their hasWon.
     match /wins/{winId} {
       allow read: if true;
-      allow create: if request.auth != null;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['nickname', 'roomCode', 'wonAt'])
+        && request.resource.data.nickname == myNick()
+        && request.resource.data.wonAt == request.time
+        && request.resource.data.roomCode is string
+        && roomData(request.resource.data.roomCode).status == 'ended'
+        && roomData(request.resource.data.roomCode).winner == myNick()
+        && winId == request.resource.data.roomCode + '_'
+             + string(roomData(request.resource.data.roomCode).startedAt.toMillis())
+        && winFlippedInThisWrite(request.resource.data.roomCode, myNick());
     }
+
+    // ── Chat reports (moderation; read only from the console) ──
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['reportedBy', 'roomCode', 'messageId',
+             'offenderNickname', 'text', 'reportedAt'])
+        && request.resource.data.reportedBy == myNick()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.reportedAt == request.time;
+    }
+
+    // purchases/ (purchase token → accounts) is server-only: no client access.
   }
 }

@@ -216,10 +216,12 @@ export function getWinConditionCells(marked: boolean[], condition: WinCondition)
 // Claim a nickname for a Google UID. Writes to two places:
 //   users/{nickname}  — for nick-uniqueness checks and lastSeen
 //   userNicks/{uid}   — for fast "what is my nick?" lookup by UID
-// The users/{nickname} rule reads userNicks/{uid}, so that mapping must be written first.
 export async function claimNick(nickname: string, uid: string): Promise<void> {
-  await setDoc(doc(db, 'userNicks', uid), { nickname })
-  await setDoc(doc(db, 'users', nickname), { nickname, uid, lastSeen: serverTimestamp() }, { merge: true })
+  // One batch: the rules check that both documents agree (the nickname ends up owned by this uid)
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'userNicks', uid), { nickname })
+  batch.set(doc(db, 'users', nickname), { nickname, uid, lastSeen: serverTimestamp() }, { merge: true })
+  await batch.commit()
 }
 
 // Returns the nickname claimed by this Google UID, or null if none yet.
@@ -334,22 +336,24 @@ export async function markTile(roomCode: string, nickname: string, marked: boole
  */
 export async function announceWinner(roomCode: string, nickname: string, playerCount: number): Promise<boolean> {
   const roomRef = doc(db, 'rooms', roomCode)
-  const won = await runTransaction(db, async tx => {
+  const claim = await runTransaction(db, async tx => {
     const snap = await tx.get(roomRef)
     const data = snap.data() as Room | undefined
-    if (!data || data.status !== 'playing' || data.winner) return false
+    if (!data || data.status !== 'playing' || data.winner) return null
     tx.update(roomRef, { status: 'ended', winner: nickname })
-    return true
+    return { startedAt: data.startedAt ?? null }
   })
-  if (!won) return false
-  const ops: Promise<unknown>[] = [
-    updateDoc(doc(db, 'rooms', roomCode, 'players', nickname), { hasWon: true }),
-    setDoc(doc(db, 'users', nickname), { totalWins: increment(1) }, { merge: true }),
-  ]
-  if (playerCount > 1) {
-    ops.push(addDoc(collection(db, 'wins'), { nickname, roomCode, wonAt: serverTimestamp() }))
+  if (!claim) return false
+  const { startedAt } = claim
+  // One batch: the rules only let totalWins go up and a wins doc be written together with the
+  // hasWon flip on this round's player doc. The wins doc ID is unique per round.
+  const batch = writeBatch(db)
+  batch.update(doc(db, 'rooms', roomCode, 'players', nickname), { hasWon: true })
+  batch.set(doc(db, 'users', nickname), { totalWins: increment(1), lastWinRoom: roomCode }, { merge: true })
+  if (playerCount > 1 && startedAt && typeof startedAt.toMillis === 'function') {
+    batch.set(doc(db, 'wins', `${roomCode}_${startedAt.toMillis()}`), { nickname, roomCode, wonAt: serverTimestamp() })
   }
-  await Promise.all(ops)
+  await batch.commit()
   return true
 }
 
@@ -504,14 +508,11 @@ export async function getUserTotalWins(nickname: string): Promise<number> {
   return (snap.data().totalWins as number) ?? 0
 }
 
-export async function getPurchasedThemes(nickname: string): Promise<string[]> {
+/** Store products granted to this user by the server after verifying a Play purchase. */
+export async function getEntitlements(nickname: string): Promise<string[]> {
   const snap = await getDoc(doc(db, 'users', nickname))
   if (!snap.exists()) return []
-  return (snap.data().purchasedThemes as string[]) ?? []
-}
-
-export async function savePurchasedTheme(nickname: string, themeId: string): Promise<void> {
-  await setDoc(doc(db, 'users', nickname), { purchasedThemes: arrayUnion(themeId) }, { merge: true })
+  return (snap.data().entitlements as string[]) ?? []
 }
 
 export async function reportMessage(

@@ -39,7 +39,6 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   const [checking, setChecking] = useState(false)
   const [signInError, setSignInError] = useState('')
   const [achievements, setAchievements] = useState<string[]>([])
-  const [totalWins, setTotalWins] = useState(0)
   const [unlockedThemes, setUnlockedThemes] = useState(0)
 
   useEffect(() => {
@@ -57,7 +56,6 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         ])
         setWins(w)
         setAchievements(ach)
-        setTotalWins(tw)
         setUnlockedThemes(CARD_THEMES.filter(t => t.requiredWins <= tw).length)
         setStep('welcome-back')
       } else {
@@ -117,7 +115,14 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         setSuggestions(makeSuggestions(trimmed))
         return
       }
-      await claimNick(trimmed, user.uid)
+      try {
+        await claimNick(trimmed, user.uid)
+      } catch {
+        // Someone else claimed it a moment ago
+        setNickTaken(true)
+        setSuggestions(makeSuggestions(trimmed))
+        return
+      }
       onLogin(trimmed)
     } finally {
       setChecking(false)
@@ -126,7 +131,16 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
 
   async function handlePlay() {
     if (!user) return
-    await claimNick(existingNick, user.uid) // refresh lastSeen
+    try {
+      await claimNick(existingNick, user.uid) // refresh lastSeen
+    } catch {
+      // The nickname is owned by another account: pick a new one
+      setNick(existingNick)
+      setNickTaken(true)
+      setSuggestions(makeSuggestions(existingNick))
+      setStep('pick-nick')
+      return
+    }
     onLogin(existingNick)
   }
 

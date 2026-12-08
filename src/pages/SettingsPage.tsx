@@ -22,7 +22,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import LockIcon from '@mui/icons-material/Lock'
 import { useTheme } from '@mui/material/styles'
-import { auth, claimNick, checkNickTaken, getUserTotalWins, getUserAchievements, getUserSelectedTheme, saveUserTheme, getPurchasedThemes, savePurchasedTheme } from '../firebase'
+import { auth, claimNick, checkNickTaken, getUserTotalWins, getUserAchievements, getUserSelectedTheme, saveUserTheme, getEntitlements } from '../firebase'
 import type { User } from '../firebase'
 import { CARD_THEMES } from '../themes'
 import { ACHIEVEMENTS } from '../achievements'
@@ -90,7 +90,7 @@ export default function SettingsPage({
       getUserTotalWins(nickname),
       getUserAchievements(nickname),
       getUserSelectedTheme(nickname),
-      getPurchasedThemes(nickname),
+      getEntitlements(nickname).then(e => e.includes('themes_all') ? CARD_THEMES.map(t => t.id) : []),
       isBillingSupported(),
     ]).then(([wins, achievements, themeId, purchased, billing]) => {
       setTotalWins(wins)
@@ -106,7 +106,6 @@ export default function SettingsPage({
     for (const sku of ownedSkus) {
       const theme = CARD_THEMES.find(t => t.skuId === sku)
       if (theme && !purchasedThemes.includes(theme.id)) {
-        await savePurchasedTheme(nickname, theme.id)
         setPurchasedThemes(prev => [...prev, theme.id])
       }
     }
@@ -117,7 +116,6 @@ export default function SettingsPage({
     setPurchasing(themeId)
     try {
       await purchaseTheme(skuId)
-      await savePurchasedTheme(nickname, themeId)
       setPurchasedThemes(prev => [...prev, themeId])
       // Auto-select newly purchased theme
       await handleSelectTheme(themeId)
@@ -153,7 +151,12 @@ export default function SettingsPage({
     if (trimmed.length < 2 || nickError || checking) return
     setChecking(true)
     try {
-      await claimNick(trimmed, user.uid)
+      try {
+        await claimNick(trimmed, user.uid)
+      } catch {
+        setNickError(`"${trimmed}" is already taken`)
+        return
+      }
       sessionStorage.setItem('bingo_nick', trimmed)
       onNicknameChange(trimmed)
       setEditingNick(false)

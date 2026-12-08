@@ -22,8 +22,9 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
   - Chat, reactions: room players only, as themselves, with size limits. Reports now work (they were
     denied by the old rules).
 - **Premium themes on Google Play** (optional instant unlock, product `themes_all`, EUR 1.99): Digital
-  Goods API in the Android app, server verification and acknowledgement in the Cloud Function
-  `verifyPlayPurchase` (`functions/`, `npm run test:functions`). Product and owner setup:
+  Goods API in the Android app; verification and acknowledgement on our own server, a small .NET
+  API in `server/` (`https://api.bingo.lechdigital.nl`, deployed like Okiva; no Firebase Blaze
+  plan needed; `npm run test:server`, 22 tests). Product and owner setup:
   `docs/play-products.md`. Android 1.2.0 (4) prepared in `android/` with the `playBilling` feature
   (not built or uploaded).
 
@@ -72,7 +73,7 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
 - **Wins can still be farmed by colluding accounts:** the rules prove that a win doc belongs to the
   room's winner and is counted once per round, but they can't check that the round was real (a
   host with a second account, or honour mode self-marks). A fully trustworthy leaderboard needs a
-  Cloud Function that ends rounds and writes wins (clients would lose write access to `wins`,
+  server (e.g. the purchase server in `server/`) that ends rounds and writes wins (clients would lose write access to `wins`,
   `totalWins` and the room's `winner`).
 - **Profiles are public:** `users/{nickname}` (uid, blocked users) is readable by anyone.
 - **Refunds don't revoke the theme entitlement** on the server (see `docs/play-products.md`).

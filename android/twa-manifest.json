@@ -12,7 +12,7 @@
   "navigationDividerColor": "#0F172A",
   "navigationDividerColorDark": "#0F172A",
   "backgroundColor": "#0F172A",
-  "enableNotifications": false,
+  "enableNotifications": true,
   "startUrl": "/?source=pwa",
   "iconUrl": "https://meeting-bingo-a52cc.web.app/pwa-512x512.png",
   "maskableIconUrl": "https://meeting-bingo-a52cc.web.app/maskable-icon-512x512.png",
@@ -21,17 +21,33 @@
     "path": "/home/andrzej/keystores/meetingbingo-upload.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1.1.0",
-  "appVersionCode": 3,
+  "appVersionName": "1.2.0",
+  "appVersionCode": 4,
   "shortcuts": [
-    {"name": "Create a room", "shortName": "New room", "url": "https://meeting-bingo-a52cc.web.app/?action=create", "chosenIconUrl": "https://meeting-bingo-a52cc.web.app/pwa-192x192.png"},
-    {"name": "Join a room", "shortName": "Join", "url": "https://meeting-bingo-a52cc.web.app/?action=join", "chosenIconUrl": "https://meeting-bingo-a52cc.web.app/pwa-192x192.png"}
+    {
+      "name": "Create a room",
+      "shortName": "New room",
+      "url": "https://meeting-bingo-a52cc.web.app/?action=create",
+      "chosenIconUrl": "https://meeting-bingo-a52cc.web.app/pwa-192x192.png"
+    },
+    {
+      "name": "Join a room",
+      "shortName": "Join",
+      "url": "https://meeting-bingo-a52cc.web.app/?action=join",
+      "chosenIconUrl": "https://meeting-bingo-a52cc.web.app/pwa-192x192.png"
+    }
   ],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://meeting-bingo-a52cc.web.app/manifest.webmanifest",
   "fallbackType": "customtabs",
-  "features": {},
-  "alphaDependencies": {"enabled": false},
+  "features": {
+    "playBilling": {
+      "enabled": true
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
@@ -40,5 +56,5 @@
   "fingerprints": [],
   "additionalTrustedOrigins": [],
   "retainedBundles": [],
-  "appVersion": "1.1.0"
+  "appVersion": "1.2.0"
 }

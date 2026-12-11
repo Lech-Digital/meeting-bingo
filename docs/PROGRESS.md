@@ -1,6 +1,6 @@
 # Progress and open work
 
-Last updated: 2026-12-08
+Last updated: 2026-12-11
 
 ## Direction
 Pivot from "bingo for work meetings" to **party bingo for any occasion with friends**: movie nights, matches, TV shows, parties, and meetings too. The goal is to become popular.
@@ -8,6 +8,16 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
 - **Always free:** no gameplay feature is ever paywalled.
 - **Money:** only from optional content (event packs around €0.99, bundles, cosmetics).
 - **New name:** **Called It! Party Bingo**.
+
+## Done (2026-12-11, same branch, not deployed): ready for release 1.2.0 (4)
+Release order and the steps that need the owner: `docs/RELEASE-1.2.0.md`. Changes: `CHANGELOG.md`.
+- Billing is safe while the purchase server is not deployed: no purchase is offered unless `/health` is 200, and only
+  the server's entitlement unlocks (Play's own purchase list no longer does). Refunds now lock the themes again.
+- Server: CORS allows the app's `GET /health`; the image builds again (vulnerable transitive package pinned).
+- First-run "How to play" tour; the lobby no longer pops up the keyboard on phones.
+- All ad code removed; privacy policy covers in-app purchases.
+- Store listing rewritten for search (meeting bingo, buzzword bingo, remote meeting game); web title and description.
+- Signed AAB 1.2.0 (4) built and checked on the emulator.
 
 ## Done (2026-12-08, branch `feat/rules-and-theme-billing`, not deployed)
 - **Firestore rules locked down** (`firestore.rules`, 48 emulator tests in `tests/`, `npm run test:rules`):
@@ -76,7 +86,6 @@ Pivot from "bingo for work meetings" to **party bingo for any occasion with frie
   server (e.g. the purchase server in `server/`) that ends rounds and writes wins (clients would lose write access to `wins`,
   `totalWins` and the room's `winner`).
 - **Profiles are public:** `users/{nickname}` (uid, blocked users) is readable by anyone.
-- **Refunds don't revoke the theme entitlement** on the server (see `docs/play-products.md`).
 - **Default content is still corporate:** the default word list (`DEFAULT_WORDS`) and the first category are workspace buzzwords.
 - **Franchise names in free packs:** Star Wars, GoT, etc. are tolerable as free fan lists but must never be sold or used in store metadata.
 

@@ -60,6 +60,8 @@ Same pattern as Okiva (`Okiva/DEPLOY.md`) and `lechdigital-infra/docs/add-a-proj
 | Server folder | `/opt/bingo` (`.env`; the deploy copies `deploy/docker-compose.prod.yml` there) |
 | Container | `bingo-api` (192 MB), no database |
 
+Step-by-step release order for 1.2.0, with what needs the owner: `docs/RELEASE-1.2.0.md`.
+
 1. **One service account for the server** (recommended: a new one, not `play-publisher`).
    `play-publisher` is the local release tool's account and can upload builds and edit the store
    listing; a key on an internet-facing server should only be able to read and acknowledge
@@ -117,8 +119,20 @@ Same pattern as Okiva (`Okiva/DEPLOY.md`) and `lechdigital-infra/docs/add-a-proj
    5. Create and activate `themes_all` (above), add license testers (Settings → License testing),
       and test a purchase, a reinstall (restore) and "Restore purchases" on a phone.
 
+## Safe while the server is not deployed
+
+- Before opening the Play sheet the app calls `GET /health`; unless it answers 200 (deployed, both credentials set) the
+  buy button is hidden and Settings says "In-app purchases are not available right now. Every theme still unlocks for
+  free as you win games." Nobody can pay for something that cannot be verified.
+- A purchase Play reports but the server has not verified stays locked, with a message that it unlocks once confirmed
+  (retried on every visit to Settings). Unacknowledged purchases are refunded by Play after 3 days.
+
+## Refunds
+
+The server checks Play's Voided Purchases API every 6 hours (`Refunds:IntervalHours`, `server/src/Bingo.Api/Purchases/Refunds.cs`)
+and removes `themes_all` from every nickname a refunded or charged-back purchase unlocked; `purchases/{hash}` gets
+`revokedAt`. This uses the same Play permission as verification (view financial data).
+
 ## Not covered yet
 
-- Refunds: a refunded purchase disappears from `listPurchases()`, but the server entitlement stays.
-  To revoke it, add a periodic check of the Voided Purchases API to the server.
 - Web purchases (Stripe) are not implemented. Browser users unlock themes by winning.

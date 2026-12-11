@@ -37,7 +37,7 @@ src/
     GamePage.tsx        # Main game controller — owns all state + subscriptions
     SettingsPage.tsx    # Sound, theme, dark/light, nick change, sign out
   components/
-    AdBanner.tsx        # Google AdSense — only renders in PROD (import.meta.env.PROD guard)
+    HowToPlayTour.tsx   # First-run 4-step tour (localStorage bingo_tour_seen), reopened from the lobby's "?" button
     game/
       BingoBoard.tsx    # 5×5 grid with tile animations, theme support, pending/voting call states
       PlayingView.tsx   # Board + scoreboard + reaction bar + chat panel
@@ -67,7 +67,6 @@ src/
   main.tsx        # Entry point — just renders <App />
   vite-env.d.ts   # /// <reference types="vite/client" /> for import.meta.env
 public/
-  ads.txt                     # Google AdSense publisher line
   privacy.html                # Privacy policy (required for Play Store)
   .well-known/assetlinks.json # TWA digital asset link
 ```
@@ -130,11 +129,8 @@ Use `checkWinCondition(marked, condition)` and `getWinConditionCells(marked, con
 ## Achievements (8 total)
 `first_win`, `quick_draw` (≤8 tiles), `veteran` (10 wins), `legend` (50 wins), `underdog` (win with fewer tiles than someone else), `called_winner` (win in called mode), `hat_trick` (3 wins in one day), `blackout` (win with blackout condition). Stored in `users/{nickname}.achievements[]`. Shown as toasts on unlock.
 
-## AdSense
-- Publisher: `ca-pub-6700431049727613`
-- Slot: `2274482181`
-- `AdBanner` component has `format='auto'` (full-width) and `format='rectangle'` (300×250) variants
-- Only renders in production (`import.meta.env.PROD`)
+## No ads
+The app has no ads, ever. The old AdSense banner and `ads.txt` were removed in 1.2.0; don't add ad SDKs or scripts.
 
 ## Deploy workflow
 - Pushing `main` deploys **hosting only** (GitHub Action).
@@ -157,6 +153,8 @@ Firebase project: `meeting-bingo-a52cc`
 - Never use trademarked event or franchise names in paid packs or store metadata ("Big Game", not "Super Bowl")
 - Cosmetics are paid: premium card themes (Sunset, Ocean, Midnight Rose, Arctic)
 - Unlock paths: win milestones (always), or Google Play Billing instant unlock in the Android app (`themes_all`)
+- Only the server's `users/{nickname}.entitlements` unlocks paid content; Play's own purchase list never does. While the
+  purchase server's `/health` is not 200 the app doesn't offer the purchase (`src/purchases.ts`)
 - Play purchases are verified and acknowledged by `server/` (not Cloud Functions: no Blaze plan)
 - Future: Stripe for web
 - "Host unlocks = everyone in room sees it" model for win animations (future)

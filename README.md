@@ -32,7 +32,6 @@ Real-time multiplayer bingo for your next meeting. Mark off buzzwords as you hea
 | Backend | Firebase Firestore (real-time) + Firebase Auth |
 | Hosting | Firebase Hosting |
 | Android | TWA (Trusted Web Activity) via PWABuilder |
-| Ads | Google AdSense |
 
 ---
 

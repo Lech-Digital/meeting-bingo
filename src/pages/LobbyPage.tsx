@@ -9,6 +9,8 @@ import IconButton from '@mui/material/IconButton'
 import Tooltip from '@mui/material/Tooltip'
 import Chip from '@mui/material/Chip'
 import SettingsIcon from '@mui/icons-material/Settings'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutlineOutlined'
+import HowToPlayTour, { shouldShowTour } from '../components/HowToPlayTour'
 import { createRoom, joinRoom } from '../firebase'
 import { DEFAULT_WORDS } from '../constants'
 import type { WinCondition, MarkingMode } from '../types'
@@ -41,6 +43,7 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
   const [showCreateSettings, setShowCreateSettings] = useState(false)
   const [winCondition, setWinCondition] = useState<WinCondition>('line')
   const [markingMode, setMarkingMode] = useState<MarkingMode>('party')
+  const [tourOpen, setTourOpen] = useState(shouldShowTour)
 
   async function handleCreate() {
     setCreating(true)
@@ -80,8 +83,13 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
               What do you want to do?
             </Typography>
           </Box>
+          <Tooltip title="How to play">
+            <IconButton size="small" onClick={() => setTourOpen(true)} sx={{ mt: 0.5 }} aria-label="How to play">
+              <HelpOutlineIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Settings">
-            <IconButton size="small" onClick={onSettings} sx={{ mt: 0.5 }}>
+            <IconButton size="small" onClick={onSettings} sx={{ mt: 0.5 }} aria-label="Settings">
               <SettingsIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -169,7 +177,8 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
           <TextField
             placeholder="Room code"
             value={joinCode}
-            autoFocus
+            // Only with a mouse: on phones the keyboard would pop up and hide "Create a new room"
+            autoFocus={!tourOpen && window.matchMedia?.('(pointer: fine)').matches}
             onChange={e => setJoinCode(e.target.value.toUpperCase())}
             slotProps={{
               htmlInput: {
@@ -200,6 +209,7 @@ export default function LobbyPage({ nickname, onJoin, onSettings }: LobbyPagePro
           </Typography>
         )}
       </Paper>
+      <HowToPlayTour open={tourOpen} onClose={() => setTourOpen(false)} />
     </Box>
   )
 }

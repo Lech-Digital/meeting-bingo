@@ -12,7 +12,6 @@ import { formatGameTime } from './CallsFeed'
 import { sameWord, type ResolvedCall } from '../../calls'
 import type { Room, Player, WinCondition } from '../../types'
 import type { CardTheme } from '../../themes'
-import AdBanner from '../AdBanner'
 
 const bounce = keyframes`
   from { transform: translateY(0); }
@@ -175,8 +174,6 @@ export default function EndedView({
           )}
           <Button variant="outlined" onClick={onLeave}>Leave game</Button>
         </Box>
-
-        <AdBanner />
       </Paper>
 
       {calls && winnerPlayer && (

@@ -26,8 +26,14 @@ import { auth, claimNick, checkNickTaken, getUserTotalWins, getUserAchievements,
 import type { User } from '../firebase'
 import { CARD_THEMES } from '../themes'
 import { ACHIEVEMENTS } from '../achievements'
-import { isBillingSupported, getThemesProduct, buyThemes, syncPurchases, THEMES_ALL_SKU } from '../purchases'
+import { isBillingSupported, isPurchaseServerAvailable, getThemesProduct, buyThemes, syncPurchases, PurchasesUnavailableError, THEMES_ALL_SKU } from '../purchases'
 import type { StoreProduct } from '../purchases'
+
+const UNAVAILABLE_MESSAGE =
+  'In-app purchases are not available right now. Every theme still unlocks for free as you win games.'
+const PENDING_MESSAGE =
+  'Google Play has your purchase, but we could not confirm it yet. Your themes unlock as soon as it is confirmed; ' +
+  'we try again each time you open Settings. If it cannot be confirmed within 3 days, Google Play refunds it.'
 
 const PRIVACY_POLICY_URL = 'https://meeting-bingo-a52cc.web.app/privacy.html'
 const FEEDBACK_URL = 'https://github.com/adziusmaster/meeting-bingo/issues'
@@ -82,11 +88,12 @@ export default function SettingsPage({
   const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>([])
   const [selectedThemeId, setSelectedThemeId] = useState<string>('navy_night')
   const [entitlements, setEntitlements] = useState<string[]>([])
-  const [ownsThemesOnPlay, setOwnsThemesOnPlay] = useState(false)
   const [billingSupported, setBillingSupported] = useState(false)
   const [themesProduct, setThemesProduct] = useState<StoreProduct | null>(null)
   const [purchasing, setPurchasing] = useState(false)
   const [purchaseMessage, setPurchaseMessage] = useState('')
+  // null while checking; false while the purchase server is not deployed or down (no purchase is offered)
+  const [purchasesAvailable, setPurchasesAvailable] = useState<boolean | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -104,24 +111,43 @@ export default function SettingsPage({
       setEntitlements(ents)
       setBillingSupported(billing)
       if (!billing) return
-      const [product, owned] = await Promise.all([getThemesProduct(), syncPurchases(nickname, ents)])
+      const [product, serverUp, synced] = await Promise.all([
+        getThemesProduct(),
+        isPurchaseServerAvailable(),
+        syncPurchases(nickname, ents),
+      ])
       if (cancelled) return
       setThemesProduct(product)
-      setOwnsThemesOnPlay(owned)
+      setPurchasesAvailable(serverUp)
+      if (synced === 'verified' && !ents.includes(THEMES_ALL_SKU)) {
+        const fresh = await getEntitlements(nickname)
+        if (!cancelled) setEntitlements(fresh)
+      } else if (synced === 'pending') {
+        setPurchaseMessage(PENDING_MESSAGE)
+      }
     }).catch(() => {})
     return () => { cancelled = true }
   }, [nickname])
 
-  const themesBought = entitlements.includes(THEMES_ALL_SKU) || ownsThemesOnPlay
+  // Only the server's entitlement unlocks: Play's own purchase list is not proof on its own
+  const themesBought = entitlements.includes(THEMES_ALL_SKU)
   const isThemeUnlocked = (t: (typeof CARD_THEMES)[number]) =>
     !t.isPremium || totalWins >= t.requiredWins || themesBought
   const anyThemeLocked = CARD_THEMES.some(t => !isThemeUnlocked(t))
 
+  async function refreshEntitlements() {
+    setEntitlements(await getEntitlements(nickname))
+  }
+
   async function handleRestorePurchases() {
     setPurchaseMessage('')
-    const owned = await syncPurchases(nickname, entitlements)
-    setOwnsThemesOnPlay(owned)
-    setPurchaseMessage(owned ? 'Premium themes restored.' : 'No purchases found for this Google Play account.')
+    const result = await syncPurchases(nickname, entitlements)
+    if (result === 'verified') {
+      await refreshEntitlements()
+      setPurchaseMessage('Premium themes restored.')
+    } else {
+      setPurchaseMessage(result === 'pending' ? PENDING_MESSAGE : 'No purchases found for this Google Play account.')
+    }
   }
 
   async function handleBuyThemes() {
@@ -129,12 +155,20 @@ export default function SettingsPage({
     setPurchasing(true)
     setPurchaseMessage('')
     try {
-      if (await buyThemes(nickname, themesProduct)) {
-        setOwnsThemesOnPlay(true)
+      const result = await buyThemes(nickname, themesProduct)
+      if (result === 'verified') {
+        await refreshEntitlements()
         setPurchaseMessage('Thanks! All premium themes are unlocked.')
+      } else if (result === 'pending') {
+        setPurchaseMessage(PENDING_MESSAGE)
       }
-    } catch {
-      setPurchaseMessage('The purchase did not go through. You have not been charged.')
+    } catch (e) {
+      if (e instanceof PurchasesUnavailableError) {
+        setPurchasesAvailable(false)
+        setPurchaseMessage(UNAVAILABLE_MESSAGE)
+      } else {
+        setPurchaseMessage('The purchase did not go through. You have not been charged.')
+      }
     } finally {
       setPurchasing(false)
     }
@@ -359,7 +393,12 @@ export default function SettingsPage({
             })}
           </Box>
           {/* Optional instant unlock: only in the Android app with Play Billing (hidden in the browser) */}
-          {billingSupported && themesProduct && anyThemeLocked && (
+          {billingSupported && themesProduct && anyThemeLocked && purchasesAvailable === false && !purchaseMessage && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5, textAlign: 'center' }}>
+              {UNAVAILABLE_MESSAGE}
+            </Typography>
+          )}
+          {billingSupported && themesProduct && anyThemeLocked && purchasesAvailable === true && (
             <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }}>
               <Button
                 variant="contained"

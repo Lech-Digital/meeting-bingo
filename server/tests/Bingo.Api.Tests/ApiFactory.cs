@@ -39,6 +39,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.UseSetting("Firebase:ProjectId", ProjectId);
         builder.UseSetting("GooglePlay:CredentialsJson", "{\"fake\":true}");
+        // The tests run the refund check themselves (RefundTests), not on a timer.
+        builder.UseSetting("Refunds:IntervalHours", "0");
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IPlayVerifier>();
@@ -106,6 +108,9 @@ public sealed class FakePlay : IPlayVerifier
 
     public bool AcknowledgeDown { get; set; }
 
+    /// <summary>Tokens Play lists as voided (refunded, charged back, cancelled).</summary>
+    public ConcurrentBag<string> Voided { get; } = [];
+
     /// <summary>A new purchase token Google knows, for themes_all.</summary>
     public string Buy(int state = PlayPurchase.Purchased, int acknowledged = 0)
     {
@@ -123,6 +128,9 @@ public sealed class FakePlay : IPlayVerifier
 
         return Task.FromResult(productId == "themes_all" && Purchases.TryGetValue(purchaseToken, out var p) ? p : null);
     }
+
+    public Task<IReadOnlyList<string>> ListVoidedAsync(DateTimeOffset since, CancellationToken ct) =>
+        Down ? throw new PlayUnavailableException("down") : Task.FromResult<IReadOnlyList<string>>([.. Voided]);
 
     public Task AcknowledgeAsync(string productId, string purchaseToken, CancellationToken ct)
     {

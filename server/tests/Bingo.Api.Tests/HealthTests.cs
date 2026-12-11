@@ -31,4 +31,28 @@ public sealed class HealthTests(ApiFactory app) : IClassFixture<ApiFactory>
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         (await response.Content.ReadFromJsonAsync<Dictionary<string, string>>())!["status"].Should().Be("play-not-configured");
     }
+
+    [Fact]
+    public async Task Health_CanBeReadByTheWebApp()
+    {
+        using var http = app.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+        request.Headers.Add("Origin", "https://meeting-bingo-a52cc.web.app");
+
+        var response = await http.SendAsync(request);
+
+        response.Headers.GetValues("Access-Control-Allow-Origin").Should().Equal("https://meeting-bingo-a52cc.web.app");
+    }
+
+    [Fact]
+    public async Task Health_IsNotReadableByOtherSites()
+    {
+        using var http = app.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+        request.Headers.Add("Origin", "https://example.com");
+
+        var response = await http.SendAsync(request);
+
+        response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
+    }
 }

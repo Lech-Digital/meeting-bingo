@@ -11,6 +11,9 @@ builder.Services.Configure<FirebaseOptions>(builder.Configuration.GetSection(Fir
 builder.Services.AddSingleton<FirestoreProvider>();
 builder.Services.AddSingleton<IPlayVerifier, GooglePlayVerifier>();
 builder.Services.AddScoped<PurchaseBook>();
+builder.Services.Configure<RefundOptions>(builder.Configuration.GetSection(RefundOptions.Section));
+builder.Services.AddScoped<Refunds>();
+builder.Services.AddHostedService<RefundWatcher>();
 
 // Firebase Auth ID tokens (Google sign-in and guests alike): RS256, signed by Google's securetoken keys, published
 // at https://securetoken.google.com/<project>/.well-known/openid-configuration.
@@ -26,11 +29,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
-// The web app (hosting on Firebase, and the Android app, which shows the same origin) calls this API from the browser.
+// The web app (hosting on Firebase, and the Android app, which shows the same origin) calls this API from the browser:
+// GET /health before it offers a purchase, POST /purchases/verify after one.
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
     .WithOrigins(origins)
-    .WithMethods("POST")
+    .WithMethods("GET", "POST")
     .WithHeaders("Authorization", "Content-Type")));
 
 builder.Services.AddRateLimiter(o =>

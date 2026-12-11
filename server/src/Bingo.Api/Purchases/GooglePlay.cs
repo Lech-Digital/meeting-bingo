@@ -28,6 +28,9 @@ public interface IPlayVerifier
 
     /// <summary>Play refunds a purchase that is not acknowledged within 3 days.</summary>
     Task AcknowledgeAsync(string productId, string purchaseToken, CancellationToken ct);
+
+    /// <summary>Tokens of purchases refunded, charged back or cancelled since <paramref name="since"/> (Play keeps 30 days).</summary>
+    Task<IReadOnlyList<string>> ListVoidedAsync(DateTimeOffset since, CancellationToken ct);
 }
 
 public sealed class GooglePlayOptions
@@ -60,6 +63,26 @@ public sealed partial class GooglePlayVerifier(IOptions<GooglePlayOptions> optio
                 .ExecuteAsync(ct);
             return null;
         });
+
+    public async Task<IReadOnlyList<string>> ListVoidedAsync(DateTimeOffset since, CancellationToken ct) =>
+        await CallAsync<List<string>>(async service =>
+        {
+            var tokens = new List<string>();
+            string? page = null;
+            do
+            {
+                var request = service.Purchases.Voidedpurchases.List(options.Value.PackageName);
+                request.StartTime = since.ToUnixTimeMilliseconds();
+                request.MaxResults = 1000;
+                request.Token = page;
+                var response = await request.ExecuteAsync(ct);
+                tokens.AddRange((response.VoidedPurchases ?? []).Select(v => v.PurchaseToken).OfType<string>());
+                page = response.TokenPagination?.NextPageToken;
+            }
+            while (!string.IsNullOrEmpty(page));
+
+            return tokens;
+        }) ?? [];
 
     /// <summary>Google not knowing the token (404, 410, 400) is an answer: null. Anything else throws.</summary>
     private async Task<T?> CallAsync<T>(Func<AndroidPublisherService, Task<T?>> call)

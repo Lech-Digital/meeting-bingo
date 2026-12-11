@@ -69,6 +69,9 @@ Release order and the steps that need the owner: `docs/RELEASE-1.2.0.md`. Change
      `npx @bubblewrap/cli@1.28.1 update --skipVersionUpgrade` in `android/`, then build and sign:
      `ANDROID_HOME=~/android-sdk ./gradlew bundleRelease`, copy `app/build/outputs/bundle/release/app-release.aab`
      and sign it with `jarsigner` (keystore below). `bubblewrap build` rejects the SDK folder layout on this box.
+   - **Hand-made native parts** that `bubblewrap update` overwrites, so re-add them after it (check `git diff`):
+     `ReviewActivity.java` and its `<activity>` in `AndroidManifest.xml`, the `play_review` parameter in
+     `LauncherActivity.getLaunchingUrl()`, and `com.google.android.play:review` in `app/build.gradle` (in-app review).
    - Upload: `~/dev/tools/bin/play-upload com.adziusmaster.meetingbingo <file.aab> production completed`.
    - **Upload keystore:** `~/keystores/meetingbingo-upload.keystore`
      (alias `my-key-alias`; store and key password in `~/keystores/meetingbingo-upload.pass.txt`, PWABuilder's notes in

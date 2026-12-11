@@ -12,6 +12,7 @@ import { formatGameTime } from './CallsFeed'
 import { sameWord, type ResolvedCall } from '../../calls'
 import type { Room, Player, WinCondition } from '../../types'
 import type { CardTheme } from '../../themes'
+import { maybeAskForReview, noteFinishedRound } from '../../review'
 
 const bounce = keyframes`
   from { transform: translateY(0); }
@@ -126,6 +127,19 @@ export default function EndedView({
 
   const activePlayers = players.filter(p => p.card?.length === 25)
   const winnerPlayer = activePlayers.find(p => p.nickname === room.winner)
+  const playedThisRound = activePlayers.some(p => p.nickname === nickname)
+
+  // A round this player played to the end counts towards the Play review (src/reviewPolicy.ts).
+  useEffect(() => {
+    if (playedThisRound) noteFinishedRound(`${room.code}_${startedAtMs ?? 'unknown'}`)
+  }, [playedThisRound, room.code, startedAtMs])
+
+  // Leaving the end screen is the one moment the Android app may ask for a Play review: the game
+  // is over and the click is the user gesture Chrome needs to open the app's review screen.
+  function handleLeave() {
+    if (playedThisRound) maybeAskForReview()
+    onLeave()
+  }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', p: 2, gap: 2 }}>
@@ -172,7 +186,7 @@ export default function EndedView({
               </Typography>
             </Box>
           )}
-          <Button variant="outlined" onClick={onLeave}>Leave game</Button>
+          <Button variant="outlined" onClick={handleLeave}>Leave game</Button>
         </Box>
       </Paper>
 

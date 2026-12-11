@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test:review": "node --import ./tests/ts-loader.mjs --test tests/review.test.mjs",
     "test:rules": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-bingo-rules \"node --test tests/firestore.rules.test.mjs\"",
     "test:server": "npx -y firebase-tools@13 emulators:exec --only firestore --project demo-bingo-server \"dotnet test server/Bingo.slnx\""
   },

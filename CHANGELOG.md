@@ -15,6 +15,10 @@ Branch `feat/rules-and-theme-billing`. Release steps: `docs/RELEASE-1.2.0.md`.
   records the entitlement; takes the themes back when a purchase is refunded or charged back (checks Play's voided
   purchases every 6 hours).
 - Android: Play Billing in the TWA (`playBilling`), target SDK 36.
+- Android: Google Play's in-app review, asked when leaving the end screen of a finished game, from the 2nd finished
+  game on, at most once per app version and not again within 90 days (`src/reviewPolicy.ts`). The TWA opens a
+  transparent native `ReviewActivity` through an app link; the web app only does so inside an Android build that has
+  it (the launch URL carries `play_review=<versionCode>`). Needs the AAB rebuilt from this branch.
 
 ### Changed
 - Firestore rules locked down: only the host edits a room and starts or resets a round, wins are recorded once per
